@@ -5,6 +5,7 @@ import type {
 	SnowflakeIdFactory,
 } from "./index.js";
 import { createSnowflake, generateSnowflakeId } from "./index.js";
+import { resolveLayout } from "./layout.js";
 
 /**
  * Environment variable names for Snowflake configuration
@@ -38,9 +39,15 @@ const parseEnvInt = (
 
 /**
  * Load Snowflake configuration from environment variables
+ *
+ * When `bits` is given, datacenter/worker IDs are validated against those widths and
+ * `bits` is included in the returned config.
  */
-export const loadConfigFromEnv = (): SnowflakeConfig => {
-	const config: SnowflakeConfig = {};
+export const loadConfigFromEnv = ({
+	bits,
+}: Pick<SnowflakeConfig, "bits"> = {}): SnowflakeConfig => {
+	const config: SnowflakeConfig = bits ? { bits } : {};
+	const { maxDatacenterId, maxWorkerId } = resolveLayout(bits);
 
 	// Load epoch from environment
 	const epochStr = process.env[ENV_VARS.EPOCH];
@@ -58,16 +65,21 @@ export const loadConfigFromEnv = (): SnowflakeConfig => {
 		config.epoch = epoch;
 	}
 
-	// Load datacenter ID from environment (0-31)
+	// Load datacenter ID from environment
 	config.datacenterId = parseEnvInt(
 		process.env[ENV_VARS.DATACENTER_ID],
 		0,
-		31,
+		maxDatacenterId,
 		ENV_VARS.DATACENTER_ID
 	);
 
-	// Load worker ID from environment (0-31)
-	config.workerId = parseEnvInt(process.env[ENV_VARS.WORKER_ID], 0, 31, ENV_VARS.WORKER_ID);
+	// Load worker ID from environment
+	config.workerId = parseEnvInt(
+		process.env[ENV_VARS.WORKER_ID],
+		0,
+		maxWorkerId,
+		ENV_VARS.WORKER_ID
+	);
 
 	return config;
 };
@@ -80,7 +92,7 @@ export const createSnowflakeFromEnv: SnowflakeGeneratorFactory = <
 >(
 	overrides: SnowflakeConfig<E> = {}
 ) => {
-	const envConfig = loadConfigFromEnv();
+	const envConfig = loadConfigFromEnv({ bits: overrides.bits });
 	const finalConfig = { ...envConfig, ...overrides, encoding: overrides.encoding };
 	return createSnowflake(finalConfig);
 };
@@ -94,7 +106,7 @@ export const createSnowflakeFromEnv: SnowflakeGeneratorFactory = <
 export const generateFromEnv: SnowflakeIdFactory = <E extends SnowflakeEncoding = "decimal">(
 	overrides: SnowflakeConfig<E> = {}
 ) => {
-	const envConfig = loadConfigFromEnv();
+	const envConfig = loadConfigFromEnv({ bits: overrides.bits });
 	const finalConfig = { ...envConfig, ...overrides, encoding: overrides.encoding };
 	return generateSnowflakeId(finalConfig);
 };

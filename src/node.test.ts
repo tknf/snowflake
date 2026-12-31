@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vite-plus/test";
+import { parseSnowflakeId } from "./index.js";
 import { ENV_VARS, createSnowflakeFromEnv, generateFromEnv, loadConfigFromEnv } from "./node.js";
 
 describe("Node.js Utilities", () => {
@@ -240,5 +241,15 @@ describe("Node.js Utilities", () => {
 
 		expect(typeof createSnowflakeFromEnv({ encoding: "bigint" })()).toBe("bigint");
 		expect(generateFromEnv({ encoding: "base62" })).toMatch(/^[0-9A-Za-z]{11}$/);
+	});
+
+	test("bits に応じて環境変数の worker ID の上限を広げる", () => {
+		process.env[ENV_VARS.WORKER_ID] = "65535";
+		const bits = { datacenter: 0, worker: 16, sequence: 6 };
+
+		expect(() => loadConfigFromEnv()).toThrow("must be between 0 and 31");
+		expect(loadConfigFromEnv({ bits })).toMatchObject({ workerId: 65535, bits });
+		expect(parseSnowflakeId(createSnowflakeFromEnv({ bits })(), { bits }).workerId).toBe(65535);
+		expect(parseSnowflakeId(generateFromEnv({ bits }), { bits }).workerId).toBe(65535);
 	});
 });

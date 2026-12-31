@@ -682,4 +682,14 @@ describe("Browser Utilities", () => {
 		expect(typeof createSnowflakeFromStorage({ encoding: "bigint" })()).toBe("bigint");
 		expect(generateFromStorage({ encoding: "base62" })).toMatch(/^[0-9A-Za-z]{11}$/);
 	});
+
+	test("bits に応じて worker ID と datacenter ID の範囲を変更する", () => {
+		const bits = { datacenter: 0, worker: 16, sequence: 6 };
+		localStorage.setItem(BROWSER_CONFIG_KEYS.WORKER_ID, "65535");
+
+		expect(generateBrowserConfig({ bits })).toMatchObject({ datacenterId: 0, bits });
+		expect(loadConfigFromStorage({ bits })).toMatchObject({ workerId: 65535, bits });
+		expect(parseSnowflakeId(createSnowflakeFromStorage({ bits })(), { bits }).workerId).toBe(65535);
+		expect(parseSnowflakeId(generateFromStorage({ bits }), { bits }).workerId).toBe(65535);
+	});
 });

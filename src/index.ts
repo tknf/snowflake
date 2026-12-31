@@ -1,10 +1,14 @@
+import { ID_BITS, resolveLayout, type SnowflakeBits } from "./layout.js";
+
+export type { SnowflakeBits };
+
 /**
  * Snowflake ID generation mode
  *
  * - `"default"`: Ensures uniqueness via an assigned `(datacenterId, workerId)` and a sequence.
  *   If the system clock moves backwards, the generator **throws** rather than risk emitting a
  *   duplicate or out-of-order ID.
- * - `"edge"`: Fills the 22 non-timestamp bits with cryptographic randomness (entropy).
+ * - `"edge"`: Fills the non-timestamp bits (22 by default) with cryptographic randomness (entropy).
  *   Useful for serverless/edge environments where a stable worker number cannot be assigned.
  *   Unlike `"default"`, this mode does **not** check for clock moving backwards and never
  *   throws for it — generation always continues. Because each ID already carries 22 bits of
@@ -44,9 +48,9 @@ export interface SnowflakeConfig<E extends SnowflakeEncoding = "decimal"> {
 	 * Must be an integer, non-negative, and not in the future (i.e. `<= Date.now()`).
 	 */
 	epoch?: number;
-	/** Datacenter ID (0-31). Ignored when `mode` is `"edge"`. */
+	/** Datacenter ID (0-31 unless `bits` is set). Ignored when `mode` is `"edge"`. */
 	datacenterId?: number;
-	/** Worker ID (0-31). Ignored when `mode` is `"edge"`. */
+	/** Worker ID (0-31 unless `bits` is set). Ignored when `mode` is `"edge"`. */
 	workerId?: number;
 	/** Generation mode (defaults to `"default"`) */
 	mode?: SnowflakeMode;
@@ -68,6 +72,14 @@ export interface SnowflakeConfig<E extends SnowflakeEncoding = "decimal"> {
 	 * This only changes the representation; the underlying 63-bit value is the same.
 	 */
 	encoding?: E;
+	/**
+	 * Bit widths of the ID components (defaults to datacenter 5 / worker 5 / sequence 12).
+	 *
+	 * In `"edge"` mode the total of the widths is used as the entropy width.
+	 * All generators that share an ID space, and the code that parses the IDs, must use
+	 * the same widths.
+	 */
+	bits?: SnowflakeBits;
 }
 
 /**
@@ -109,6 +121,8 @@ export interface SnowflakeParseOptions {
 	 * and must be specified explicitly. `bigint` IDs are accepted regardless of this option.
 	 */
 	encoding?: SnowflakeEncoding;
+	/** Bit widths the ID was generated with (defaults to datacenter 5 / worker 5 / sequence 12) */
+	bits?: SnowflakeBits;
 }
 
 /**
@@ -117,47 +131,19 @@ export interface SnowflakeParseOptions {
 const DEFAULT_EPOCH = 1577836800000;
 
 /**
- * Bit lengths for ID components
- */
-const DATACENTER_BITS = 5;
-const WORKER_BITS = 5;
-const SEQUENCE_BITS = 12;
-
-/**
- * Maximum values for ID components
- */
-const MAX_DATACENTER_ID = (1 << DATACENTER_BITS) - 1; // 31
-const MAX_WORKER_ID = (1 << WORKER_BITS) - 1; // 31
-const MAX_SEQUENCE = (1 << SEQUENCE_BITS) - 1; // 4095
-
-/**
- * Number of random bits used in edge mode (datacenter + worker + sequence = 22)
- */
-const ENTROPY_BITS = DATACENTER_BITS + WORKER_BITS + SEQUENCE_BITS; // 22
-const MAX_ENTROPY = (1 << ENTROPY_BITS) - 1; // 4194303
-
-/**
- * Bit shifts for ID components
- */
-const WORKER_SHIFT = SEQUENCE_BITS;
-const DATACENTER_SHIFT = SEQUENCE_BITS + WORKER_BITS;
-const TIMESTAMP_SHIFT = SEQUENCE_BITS + WORKER_BITS + DATACENTER_BITS;
-
-/**
- * Generate 22 bits of cryptographic randomness for edge mode.
+ * Generate cryptographic randomness for edge mode, between 0 and `maxEntropy`.
  * Uses the global `crypto.getRandomValues` (Workers, browsers, Node 18+).
  */
-const generateEntropy = (): number => {
+const generateEntropy = (maxEntropy: number): number => {
 	const buffer = new Uint32Array(1);
 	crypto.getRandomValues(buffer);
-	// Extract the lower 22 bits (result is always a non-negative value 0..MAX_ENTROPY)
-	return buffer[0] & MAX_ENTROPY;
+	return buffer[0] & maxEntropy;
 };
 
 /**
  * Snowflake IDs are positive 63-bit integers, so they are always below this value
  */
-const ID_LIMIT = 2n ** 63n;
+const ID_LIMIT = 2n ** BigInt(ID_BITS);
 
 /**
  * Base62 alphabet in ascending ASCII order, so that encoded IDs sort correctly
@@ -228,6 +214,8 @@ const createRawGenerator = (config: SnowflakeConfig<SnowflakeEncoding>): (() => 
 		mode = "default",
 		monotonic = false,
 	} = config;
+	const layout = resolveLayout(config.bits);
+	const now = Date.now();
 
 	// Validate epoch (applies to both "default" and "edge" modes)
 	if (!Number.isInteger(epoch)) {
@@ -236,17 +224,26 @@ const createRawGenerator = (config: SnowflakeConfig<SnowflakeEncoding>): (() => 
 	if (epoch < 0) {
 		throw new Error("Epoch must not be negative");
 	}
-	if (epoch > Date.now()) {
+	if (epoch > now) {
 		throw new Error("Epoch must not be in the future");
 	}
+
+	// Place the timestamp in the upper bits, refusing to exceed 63 bits in total
+	const toTimestampPart = (timestamp: number): bigint => {
+		const elapsed = timestamp - epoch;
+		if (elapsed > layout.maxElapsed) {
+			throw new Error("Time elapsed since epoch does not fit in the timestamp bits");
+		}
+		return BigInt(elapsed) << layout.timestampShift;
+	};
+	toTimestampPart(now);
 
 	// Edge mode: fill the non-timestamp bits with cryptographic randomness.
 	// datacenterId / workerId are ignored (and not validated) in this mode.
 	if (mode === "edge") {
 		if (!monotonic) {
 			return (): bigint => {
-				const timestamp = Date.now();
-				return (BigInt(timestamp - epoch) << BigInt(TIMESTAMP_SHIFT)) | BigInt(generateEntropy());
+				return toTimestampPart(Date.now()) | BigInt(generateEntropy(layout.maxEntropy));
 			};
 		}
 
@@ -267,28 +264,28 @@ const createRawGenerator = (config: SnowflakeConfig<SnowflakeEncoding>): (() => 
 			if (timestamp === lastTimestamp) {
 				lastEntropy += 1;
 				// Entropy space exhausted for this millisecond; wait for the next one.
-				if (lastEntropy > MAX_ENTROPY) {
+				if (lastEntropy > layout.maxEntropy) {
 					while (timestamp <= lastTimestamp) {
 						timestamp = Date.now();
 					}
-					lastEntropy = generateEntropy();
+					lastEntropy = generateEntropy(layout.maxEntropy);
 				}
 			} else {
-				lastEntropy = generateEntropy();
+				lastEntropy = generateEntropy(layout.maxEntropy);
 			}
 
 			lastTimestamp = timestamp;
 
-			return (BigInt(timestamp - epoch) << BigInt(TIMESTAMP_SHIFT)) | BigInt(lastEntropy);
+			return toTimestampPart(timestamp) | BigInt(lastEntropy);
 		};
 	}
 
 	// Validate configuration
-	if (datacenterId < 0 || datacenterId > MAX_DATACENTER_ID) {
-		throw new Error(`Datacenter ID must be between 0 and ${MAX_DATACENTER_ID}`);
+	if (datacenterId < 0 || datacenterId > layout.maxDatacenterId) {
+		throw new Error(`Datacenter ID must be between 0 and ${layout.maxDatacenterId}`);
 	}
-	if (workerId < 0 || workerId > MAX_WORKER_ID) {
-		throw new Error(`Worker ID must be between 0 and ${MAX_WORKER_ID}`);
+	if (workerId < 0 || workerId > layout.maxWorkerId) {
+		throw new Error(`Worker ID must be between 0 and ${layout.maxWorkerId}`);
 	}
 
 	let lastTimestamp = -1;
@@ -304,7 +301,7 @@ const createRawGenerator = (config: SnowflakeConfig<SnowflakeEncoding>): (() => 
 
 		// Handle same millisecond
 		if (timestamp === lastTimestamp) {
-			sequence = (sequence + 1) & MAX_SEQUENCE;
+			sequence = (sequence + 1) & layout.maxSequence;
 			// If sequence overflows, wait for next millisecond
 			if (sequence === 0) {
 				while (timestamp <= lastTimestamp) {
@@ -317,14 +314,11 @@ const createRawGenerator = (config: SnowflakeConfig<SnowflakeEncoding>): (() => 
 
 		lastTimestamp = timestamp;
 
-		// Calculate timestamp offset from epoch
-		const timestampOffset = timestamp - epoch;
-
 		// Combine all components into a single ID
 		return (
-			(BigInt(timestampOffset) << BigInt(TIMESTAMP_SHIFT)) |
-			(BigInt(datacenterId) << BigInt(DATACENTER_SHIFT)) |
-			(BigInt(workerId) << BigInt(WORKER_SHIFT)) |
+			toTimestampPart(timestamp) |
+			(BigInt(datacenterId) << layout.datacenterShift) |
+			(BigInt(workerId) << layout.workerShift) |
 			BigInt(sequence)
 		);
 	};
@@ -356,7 +350,7 @@ const generatorCache = new Map<string, () => bigint>();
  * Generate a single Snowflake ID with default configuration
  *
  * Generators for the same resolved config are shared internally (cached by
- * `epoch`, `datacenterId`, `workerId`, `mode`, and `monotonic`), so consecutive
+ * `epoch`, `datacenterId`, `workerId`, `mode`, `monotonic`, and `bits`), so consecutive
  * calls preserve sequence state and remain unique even within the same millisecond.
  */
 export const generateSnowflakeId: SnowflakeIdFactory = <E extends SnowflakeEncoding = "decimal">(
@@ -369,7 +363,7 @@ export const generateSnowflakeId: SnowflakeIdFactory = <E extends SnowflakeEncod
 		mode = "default",
 		monotonic = false,
 	} = config;
-	const key = `${epoch}|${datacenterId}|${workerId}|${mode}|${monotonic}`;
+	const key = `${epoch}|${datacenterId}|${workerId}|${mode}|${monotonic}|${resolveLayout(config.bits).key}`;
 
 	let generator = generatorCache.get(key);
 	if (!generator) {
@@ -408,7 +402,7 @@ const toParseOptions = (epochOrOptions: number | SnowflakeParseOptions): Snowfla
  * `mode` in the options takes precedence over the third argument.
  *
  * In `"edge"` mode the non-timestamp bits are random, so `datacenterId`, `workerId`,
- * and `sequence` are returned as `null` and the raw 22-bit value is returned as `entropy`.
+ * and `sequence` are returned as `null` and the raw value (22 bits by default) is returned as `entropy`.
  * In `"default"` mode the worker fields are returned and `entropy` is `null`.
  *
  * @throws {Error} if `id` is not a valid Snowflake ID
@@ -419,9 +413,10 @@ export const parseSnowflakeId = (
 	mode: SnowflakeMode = "default"
 ) => {
 	const options = toParseOptions(epochOrOptions);
+	const layout = resolveLayout(options.bits);
 	const value = decodeIdOrThrow(id, options.encoding);
 
-	const timestamp = Number(value >> BigInt(TIMESTAMP_SHIFT)) + (options.epoch ?? DEFAULT_EPOCH);
+	const timestamp = Number(value >> layout.timestampShift) + (options.epoch ?? DEFAULT_EPOCH);
 	const date = new Date(timestamp);
 
 	if ((options.mode ?? mode) === "edge") {
@@ -430,15 +425,15 @@ export const parseSnowflakeId = (
 			datacenterId: null,
 			workerId: null,
 			sequence: null,
-			entropy: Number(value & BigInt(MAX_ENTROPY)),
+			entropy: Number(value & BigInt(layout.maxEntropy)),
 			date,
 		};
 	}
 
 	// Extract components using bit operations
-	const datacenterId = Number((value >> BigInt(DATACENTER_SHIFT)) & BigInt(MAX_DATACENTER_ID));
-	const workerId = Number((value >> BigInt(WORKER_SHIFT)) & BigInt(MAX_WORKER_ID));
-	const sequence = Number(value & BigInt(MAX_SEQUENCE));
+	const datacenterId = Number((value >> layout.datacenterShift) & BigInt(layout.maxDatacenterId));
+	const workerId = Number((value >> layout.workerShift) & BigInt(layout.maxWorkerId));
+	const sequence = Number(value & BigInt(layout.maxSequence));
 
 	return {
 		timestamp,
@@ -476,8 +471,8 @@ export const getSnowflakeTimestamp = (
 	id: string | bigint,
 	epochOrOptions: number | SnowflakeParseOptions = {}
 ): number => {
-	const { epoch = DEFAULT_EPOCH, encoding } = toParseOptions(epochOrOptions);
-	return Number(decodeIdOrThrow(id, encoding) >> BigInt(TIMESTAMP_SHIFT)) + epoch;
+	const { epoch = DEFAULT_EPOCH, encoding, bits } = toParseOptions(epochOrOptions);
+	return Number(decodeIdOrThrow(id, encoding) >> resolveLayout(bits).timestampShift) + epoch;
 };
 
 /**

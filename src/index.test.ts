@@ -761,4 +761,153 @@ describe("Snowflake ID Generator", () => {
 			expect(BigInt(second) - first).toBe(1n);
 		});
 	});
+
+	describe("bits", () => {
+		const epoch = 1735689600000; // 2025-01-01
+		const bits = { datacenter: 0, worker: 16, sequence: 6 };
+
+		test("指定したビット幅で生成した ID を同じ config で解析できる", () => {
+			const config = { epoch, workerId: 65535, bits };
+			const generate = createSnowflake(config);
+			const id = generate();
+
+			expect(isValidSnowflakeId(id)).toBe(true);
+			expect(parseSnowflakeId(id, config)).toMatchObject({ datacenterId: 0, workerId: 65535 });
+			expect(getSnowflakeTimestamp(id, config)).toBe(parseSnowflakeId(id, config).timestamp);
+			expect(snowflakeToDate(id, config)).toEqual(parseSnowflakeId(id, config).date);
+		});
+
+		test("合計がデフォルトと異なるビット幅でも各値を復元できる", () => {
+			const now = epoch + 123_456_789;
+			const dateSpy = vi.spyOn(Date, "now").mockReturnValue(now);
+			const config = {
+				epoch,
+				datacenterId: 5,
+				workerId: 1000,
+				bits: { datacenter: 3, worker: 10, sequence: 4 },
+				encoding: "base62",
+			} as const;
+			const generate = createSnowflake(config);
+			generate();
+			const id = generate();
+			dateSpy.mockRestore();
+
+			expect(parseSnowflakeId(id, config)).toMatchObject({
+				timestamp: now,
+				datacenterId: 5,
+				workerId: 1000,
+				sequence: 1,
+			});
+		});
+
+		test("一部だけ指定した場合は残りにデフォルト値を使用する", () => {
+			const config = { epoch, datacenterId: 31, workerId: 255, bits: { worker: 8 } };
+
+			expect(parseSnowflakeId(createSnowflake(config)(), config)).toMatchObject({
+				datacenterId: 31,
+				workerId: 255,
+			});
+		});
+
+		test("デフォルトと同じビット幅を指定した場合は未指定と同じ ID になる", () => {
+			const dateSpy = vi.spyOn(Date, "now").mockReturnValue(epoch + 1000);
+			const config = { epoch, datacenterId: 3, workerId: 7 };
+			const id = createSnowflake(config)();
+			const idWithBits = createSnowflake({
+				...config,
+				bits: { datacenter: 5, worker: 5, sequence: 12 },
+			})();
+			dateSpy.mockRestore();
+
+			expect(idWithBits).toBe(id);
+		});
+
+		test("sequence を使い切ると次のミリ秒へ進む", () => {
+			let calls = 0;
+			// 生成器の作成と最初の 3 回の生成は同じ時刻を返し、その後に時刻を進める
+			const dateSpy = vi.spyOn(Date, "now").mockImplementation(() => epoch + (calls++ < 4 ? 0 : 1));
+			const config = { epoch, bits: { sequence: 1 } };
+			const generate = createSnowflake(config);
+			const ids = [generate(), generate(), generate()];
+			dateSpy.mockRestore();
+
+			expect(ids.map((id) => parseSnowflakeId(id, config))).toMatchObject([
+				{ timestamp: epoch, sequence: 0 },
+				{ timestamp: epoch, sequence: 1 },
+				{ timestamp: epoch + 1, sequence: 0 },
+			]);
+		});
+
+		test("edge モードではビット幅の合計をエントロピーに使用する", () => {
+			const config = {
+				epoch,
+				mode: "edge",
+				bits: { worker: 0, datacenter: 0, sequence: 8 },
+			} as const;
+			const generate = createSnowflake(config);
+			const entropies = Array.from(
+				{ length: 200 },
+				() => parseSnowflakeId(generate(), config).entropy ?? -1
+			);
+
+			expect(Math.min(...entropies)).toBeGreaterThanOrEqual(0);
+			expect(Math.max(...entropies)).toBeLessThanOrEqual(255);
+			expect(new Set(entropies).size).toBeGreaterThan(1);
+		});
+
+		test("monotonic edge モードは狭いエントロピーを使い切っても単調増加する", () => {
+			const config = {
+				epoch,
+				mode: "edge",
+				monotonic: true,
+				encoding: "bigint",
+				bits: { datacenter: 0, worker: 0, sequence: 4 },
+			} as const;
+			const generate = createSnowflake(config);
+			const ids = Array.from({ length: 100 }, () => generate());
+
+			expect(ids.every((id, i) => i === 0 || id > ids[i - 1])).toBe(true);
+		});
+
+		test.each([
+			[{ worker: -1 }, "Bit width of worker must be a non-negative integer"],
+			[{ sequence: 1.5 }, "Bit width of sequence must be a non-negative integer"],
+			[{ datacenter: Number.NaN }, "Bit width of datacenter must be a non-negative integer"],
+			[{ worker: 16 }, "must not exceed 31 (got 33)"],
+		])("不正なビット幅 %o は例外を投げる", (invalidBits, message) => {
+			expect(() => createSnowflake({ epoch, bits: invalidBits })).toThrow(message);
+			expect(() => parseSnowflakeId("1", { bits: invalidBits })).toThrow(message);
+		});
+
+		test("ID の上限はビット幅に応じて変わる", () => {
+			expect(() => createSnowflake({ epoch, workerId: 65536, bits })).toThrow(
+				"Worker ID must be between 0 and 65535"
+			);
+			expect(() => createSnowflake({ epoch, datacenterId: 1, bits })).toThrow(
+				"Datacenter ID must be between 0 and 0"
+			);
+		});
+
+		test("epoch からの経過時間が timestamp のビット幅を超える場合は例外を投げる", () => {
+			const message = "Time elapsed since epoch does not fit in the timestamp bits";
+			const wideBits = { datacenter: 0, worker: 16, sequence: 15 }; // timestamp は 32bit
+			expect(() => createSnowflake({ epoch: 0, bits: wideBits })).toThrow(message);
+
+			const dateSpy = vi.spyOn(Date, "now").mockReturnValue(epoch + 2 ** 32 - 1);
+			const generate = createSnowflake({ epoch, workerId: 65535, bits: wideBits });
+			expect(isValidSnowflakeId(generate())).toBe(true);
+			dateSpy.mockReturnValue(epoch + 2 ** 32);
+			expect(() => generate()).toThrow(message);
+			dateSpy.mockRestore();
+		});
+
+		test("generateSnowflakeId はビット幅ごとに別の生成器を使用する", () => {
+			const config = { epoch, workerId: 20, bits };
+
+			expect(parseSnowflakeId(generateSnowflakeId({ epoch, workerId: 20 }), epoch).workerId).toBe(
+				20
+			);
+			expect(parseSnowflakeId(generateSnowflakeId(config), config).workerId).toBe(20);
+		});
+	});
 });

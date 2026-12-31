@@ -20,6 +20,7 @@
 - **Multi-platform Support**: Works in browsers, Node.js, Service Workers, and Edge Workers (Cloudflare Workers, etc.)
 - **Edge Mode (Entropy)**: Optional `mode: 'edge'` generates IDs with cryptographic randomness — no worker-id assignment needed for serverless/edge runtimes
 - **Output Encodings**: Decimal string (default), native `bigint`, or short URL-safe `base62`
+- **Custom Bit Layout**: Adjust the datacenter / worker / sequence widths, e.g. for more than 32 workers
 - **Zero Dependencies**: Lightweight with no external dependencies
 - **Functional Style**: Pure functions without classes
 - **Time-sortable**: IDs are chronologically sortable
@@ -164,6 +165,47 @@ parseSnowflakeId('16QYqHSCt3g', { encoding: 'base62' });
 > base62 IDs are **case-sensitive**. Store them in a column with a case-sensitive (binary)
 > collation; a case-insensitive one treats distinct IDs as equal and breaks the sort order.
 
+### Custom Bit Layout
+
+Use `bits` to trade off the number of nodes, the throughput and the usable period. This is
+useful when 32 workers are not enough, such as in a large Kubernetes cluster:
+
+```typescript
+import { createSnowflake, parseSnowflakeId } from '@tknf/snowflake';
+
+const config = {
+  epoch: 1735689600000, // 2025-01-01
+  workerId: 40000,
+  bits: {
+    datacenter: 0, // Not used
+    worker: 16,    // 65,536 workers
+    sequence: 6    // 64 IDs per millisecond per worker
+  }
+};
+
+const id = createSnowflake(config)();
+
+// Pass the same layout when parsing
+parseSnowflakeId(id, config).workerId; // 40000
+```
+
+- Omitted widths keep their defaults (datacenter 5 / worker 5 / sequence 12).
+- The timestamp uses the rest of the 63 bits. The total of the three widths must not exceed 31.
+- In edge mode the total of the three widths is the entropy width, so narrowing them raises the
+  collision probability.
+
+| Total of the three widths | Timestamp | Usable period from `epoch` |
+| ------------------------- | --------- | -------------------------- |
+| 22 (default)              | 41 bits   | ~69 years                  |
+| 24                        | 39 bits   | ~17 years                  |
+| 26                        | 37 bits   | ~4 years                   |
+
+An error is thrown once the time elapsed since `epoch` no longer fits in the timestamp bits.
+
+> Timestamps are always in milliseconds, so IDs are not compatible with Sonyflake, which uses
+> 10 ms units. The layout is not embedded in the ID: do not mix layouts in the same ID space, and
+> do not change the layout of an existing one, because uniqueness and ordering would be lost.
+
 ### Node.js Environment Variables
 
 ```typescript
@@ -231,6 +273,7 @@ Creates a Snowflake ID generator function.
   - `mode` (`'default' | 'edge'`): Generation mode (default: `'default'`). See [Edge Mode (Entropy)](#edge-mode-entropy).
   - `monotonic` (boolean): Enable monotonic entropy in `'edge'` mode (default: `false`). Ignored in `'default'` mode. See [Monotonic edge mode](#monotonic-edge-mode).
   - `encoding` (`'decimal' | 'bigint' | 'base62'`): Output encoding (default: `'decimal'`). See [Output Encoding](#output-encoding).
+  - `bits` (`{ datacenter?, worker?, sequence? }`): Bit widths of the components (default: 5 / 5 / 12). Changes the ID ranges above. See [Custom Bit Layout](#custom-bit-layout).
 
 **Returns:** Function that generates Snowflake IDs as strings (or `bigint` when `encoding` is `'bigint'`)
 
@@ -266,7 +309,7 @@ Parses a Snowflake ID into its components.
 
 **Parameters:**
 - `id` (string | bigint): Snowflake ID to parse
-- `options` (optional): `{ epoch, mode, encoding }`. The config used for generation can be passed as is. `encoding` is required for base62 IDs, because they cannot be told apart from decimal IDs; `bigint` IDs are always accepted.
+- `options` (optional): `{ epoch, mode, encoding, bits }`. The config used for generation can be passed as is. `encoding` is required for base62 IDs, because they cannot be told apart from decimal IDs; `bigint` IDs are always accepted.
 - `epoch` (number, optional): Epoch used for generation (default: 2020-01-01)
 - `mode` (`'default' | 'edge'`, optional): Mode the ID was generated with (default: `'default'`). Edge IDs are bit-indistinguishable from default IDs, so you must pass the mode you generated with.
 
@@ -341,9 +384,10 @@ Import from `@tknf/snowflake/node` for Node.js-specific features:
 - `SNOWFLAKE_DATACENTER_ID`: Datacenter ID (0-31)
 - `SNOWFLAKE_WORKER_ID`: Worker ID (0-31)
 
-#### `loadConfigFromEnv()`
+#### `loadConfigFromEnv({ bits }?)`
 
-Loads configuration from environment variables.
+Loads configuration from environment variables. Pass `bits` to validate the IDs against a
+[custom bit layout](#custom-bit-layout) instead of 0-31.
 
 ```typescript
 const config = loadConfigFromEnv();
@@ -381,7 +425,7 @@ Import from `@tknf/snowflake/browser` for browser-specific features:
 - `snowflake.datacenterId`: Datacenter ID (0-31)
 - `snowflake.workerId`: Worker ID (0-31)
 
-#### `generateBrowserConfig()`
+#### `generateBrowserConfig({ bits }?)`
 
 Generates browser-specific configuration based on browser characteristics (user agent, timezone, screen properties, etc.).
 
@@ -390,9 +434,10 @@ const config = generateBrowserConfig();
 // Returns consistent config for the same browser environment
 ```
 
-#### `loadConfigFromStorage()`
+#### `loadConfigFromStorage({ bits }?)`
 
-Loads configuration from localStorage.
+Loads configuration from localStorage. `bits` is not stored, so pass it when you use a
+[custom bit layout](#custom-bit-layout).
 
 ```typescript
 const config = loadConfigFromStorage();
@@ -725,6 +770,7 @@ vp fmt
 ```
 src/
 ├── index.ts         # Core Snowflake logic (platform-agnostic)
+├── layout.ts        # Bit layout calculation (internal)
 ├── node.ts          # Node.js-specific utilities
 ├── browser.ts       # Browser-specific utilities
 ├── iife.ts          # IIFE build for browser usage
