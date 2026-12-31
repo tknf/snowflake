@@ -10,10 +10,10 @@ export type { SnowflakeBits };
  *   duplicate or out-of-order ID.
  * - `"edge"`: Fills the non-timestamp bits (22 by default) with cryptographic randomness (entropy).
  *   Useful for serverless/edge environments where a stable worker number cannot be assigned.
- *   Unlike `"default"`, this mode does **not** check for clock moving backwards and never
- *   throws for it — generation always continues. Because each ID already carries 22 bits of
- *   entropy, the collision risk from a backwards clock jump is negligible in practice, and
- *   edge mode's purpose is to keep generating IDs without throwing in ephemeral runtimes.
+ *   Unlike `"default"`, this mode does **not** check for backwards clock movement and never
+ *   throws for it; generation always continues. Because each ID already carries
+ *   entropy (22 bits by default), the collision risk from a backwards clock jump is negligible in practice, and
+ *   edge mode is meant to keep generating IDs without throwing in ephemeral runtimes.
  *   If you need strict monotonicity even under clock skew, enable `monotonic: true`
  *   (see {@link SnowflakeConfig.monotonic}).
  */
@@ -57,9 +57,9 @@ export interface SnowflakeConfig<E extends SnowflakeEncoding = "decimal"> {
 	/**
 	 * Enable monotonic entropy for `"edge"` mode (defaults to `false`).
 	 *
-	 * When `true`, IDs generated within the same millisecond by the same generator
-	 * increment the entropy value instead of drawing a fresh random one, guaranteeing
-	 * strict uniqueness and generation-order sortability within that generator.
+	 * When `true`, the generator increments the entropy value within the same millisecond
+	 * instead of drawing a fresh random value, guaranteeing strict uniqueness and
+	 * generation-order sortability within that generator.
 	 * Across separate generators (or separate isolates), uniqueness remains
 	 * probabilistic as in regular edge mode.
 	 *
@@ -117,8 +117,8 @@ export interface SnowflakeParseOptions {
 	/**
 	 * Encoding of string IDs (defaults to `"decimal"`).
 	 *
-	 * A base62 ID can consist of digits only, so it cannot be told apart from a decimal ID
-	 * and must be specified explicitly. `bigint` IDs are accepted regardless of this option.
+	 * A base62 ID can consist of digits only and cannot be distinguished from a decimal ID,
+	 * so `encoding` must be specified explicitly. `bigint` IDs are accepted regardless of this option.
 	 */
 	encoding?: SnowflakeEncoding;
 	/** Bit widths the ID was generated with (defaults to datacenter 5 / worker 5 / sequence 12) */
@@ -132,7 +132,7 @@ const DEFAULT_EPOCH = 1577836800000;
 
 /**
  * Generate cryptographic randomness for edge mode, between 0 and `maxEntropy`.
- * Uses the global `crypto.getRandomValues` (Workers, browsers, Node 18+).
+ * Uses the global `crypto.getRandomValues` (Workers, browsers, Node 20+).
  */
 const generateEntropy = (maxEntropy: number): number => {
 	const buffer = new Uint32Array(1);
@@ -249,8 +249,8 @@ const createRawGenerator = (config: SnowflakeConfig<SnowflakeEncoding>): (() => 
 
 		// Monotonic edge mode: increment entropy within the same millisecond to
 		// guarantee strict uniqueness and generation-order sortability for this
-		// generator. Clock-backwards jumps do not throw; `lastTimestamp` is kept
-		// so IDs stay monotonically non-decreasing instead of risking a duplicate.
+		// generator. The generator does not throw if the clock moves backwards; it keeps
+		// `lastTimestamp` so IDs stay strictly increasing instead of risking a duplicate.
 		let lastTimestamp = -1;
 		let lastEntropy = 0;
 
@@ -347,7 +347,7 @@ export const createSnowflake: SnowflakeGeneratorFactory = <E extends SnowflakeEn
 const generatorCache = new Map<string, () => bigint>();
 
 /**
- * Generate a single Snowflake ID with default configuration
+ * Generate a single Snowflake ID
  *
  * Generators for the same resolved config are shared internally (cached by
  * `epoch`, `datacenterId`, `workerId`, `mode`, `monotonic`, and `bits`), so consecutive

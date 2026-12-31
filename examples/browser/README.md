@@ -1,26 +1,21 @@
 # Snowflake Browser Example
 
-This example demonstrates how to use the Snowflake ID generator library in a modern browser environment using Vite and TypeScript. It showcases all browser-specific utilities including localStorage integration, browser fingerprinting, and performance optimization.
+Browser example for `@tknf/snowflake` built with Vite+ and TypeScript, using `localStorage` persistence and browser fingerprinting.
 
 ## Setup
 
-1. Build the Snowflake library first (from the project root):
+1. Install dependencies and build the library from the project root:
    ```bash
-   pnpm run build
-   ```
-   This automatically copies the built files to `node_modules/@tknf/snowflake/dist/` for this example.
-
-2. Install dependencies:
-   ```bash
-   pnpm install
+   vp install
+   vp pack
    ```
 
-3. Start the development server:
+2. Start the development server from this directory:
    ```bash
    pnpm run start
    ```
 
-4. Open your browser and navigate to:
+3. Open your browser and navigate to:
    ```
    http://localhost:3000
    ```
@@ -28,94 +23,60 @@ This example demonstrates how to use the Snowflake ID generator library in a mod
 ## Features Demonstrated
 
 ### Basic ID Generation
-- Generate single Snowflake IDs
-- Generate multiple IDs with the same generator
-- Custom configuration with epoch, datacenter ID, and worker ID
-- Real-time ID generation with validation
+- Single ID generation and batch generation with the same generator
+- Custom configuration with epoch, datacenter ID, and worker ID, with validation
 
 ### Browser-Specific Features
-- **Browser Fingerprinting**: Automatic datacenter/worker ID assignment based on browser characteristics
-- **Consistent Configuration**: Same browser environment generates consistent worker/datacenter IDs
-- **Device Information**: Display detailed browser and device information
-- **Automatic Initialization**: Browser-specific configuration with optional persistence
+- Automatic datacenter and worker ID assignment from browser characteristics (consistent for the same browser environment)
+- Browser and device information display
+- Automatic browser configuration with optional persistence
 
 ### LocalStorage Integration
-- Save and load configuration from localStorage
-- Persistent configuration across browser sessions
+- Saving, loading, and clearing configuration in `localStorage` across sessions
 - Fallback to browser fingerprinting when storage is empty
 - Configuration validation and error handling
-- Clear stored configuration utility
 
 ### ID Analysis and Parsing
-- Parse Snowflake IDs into components (timestamp, datacenter, worker, sequence)
-- Extract timestamps and convert to dates
-- Support for custom epochs
-- ID comparison and chronological sorting demonstration
-- Visual representation of ID structure
+- Parsing Snowflake IDs into timestamp, datacenter, worker, and sequence components (including custom epochs)
+- Extracting timestamps and converting IDs to dates
+- ID comparison, chronological sorting, and visual ID structure breakdown
 
 ### Performance Testing
-- Generate large numbers of IDs (1K-100K)
-- Measure generation performance in IDs/second
-- Verify uniqueness at scale
-- Benchmark different configurations
-- Memory usage analysis
-- Garbage collection pressure testing
+- Batch generation benchmarks (1K-100K IDs) measured in IDs/second across configurations
+- Uniqueness verification at scale
+- Memory usage analysis and garbage collection pressure testing
 
-### Advanced Features
-- **Tabbed Interface**: Organized feature demonstration
-- **Real-time Statistics**: Performance metrics display
-- **Memory Monitoring**: Browser memory usage tracking (Chrome)
-- **Error Handling**: Comprehensive error reporting
-- **Keyboard Shortcuts**: Quick access to common operations
+### UI and Diagnostics
+- Tabbed interface with keyboard shortcuts
+- Performance test statistics and memory usage (Chrome only)
 
 ## Technology Stack
 
-- **Vite**: Fast development server and build tool
-- **TypeScript**: Type-safe development with full intellisense
-- **ES Modules**: Modern JavaScript module system
-- **Browser APIs**: localStorage, performance.memory, navigator APIs
+- Vite+
+- TypeScript (ES Modules)
+- Browser APIs: `localStorage`, `performance.memory`, `navigator`
 
 ## Browser Compatibility
 
-Modern browsers with ES2020 support:
+Browsers with ES2020 support:
 - Chrome 80+
 - Firefox 74+
-- Safari 13.1+
+- Safari 14+
 - Edge 80+
 
 Requirements:
 - BigInt support
 - ES2020 features
 - Performance API
-- localStorage (optional, with graceful fallback)
+- `localStorage` (optional; falls back when unavailable)
 
-## Performance Expectations
+## Performance
 
-On a typical modern machine:
-- **1,000 IDs**: ~1-2ms
-- **10,000 IDs**: ~5-15ms
-- **100,000 IDs**: ~50-150ms
-- **Performance**: 500K-2M IDs/second
-
-Memory usage is minimal with automatic garbage collection.
-
-## Development Features
-
-### Hot Module Replacement
-Vite provides instant updates during development without page refresh.
-
-### TypeScript Integration
-Full type safety with the Snowflake library types.
-
-### Source Maps
-Debug support with original TypeScript source mapping.
-
-### Build Optimization
-Production builds are optimized and tree-shaken.
+With the default bit layout, a generator returns at most 4,096 IDs per millisecond and waits for the
+next millisecond after that, so 100,000 IDs take at least about 24 ms. Actual timings depend on the
+machine and are shown in the results.
 
 ## Example Usage
-
-The example demonstrates all major browser patterns:
 
 ```typescript
 import { 
@@ -166,14 +127,9 @@ pnpm run start
 - Hardware characteristics for worker ID generation
 
 ### Storage Management
-- localStorage persistence with validation
-- Graceful fallback when storage is unavailable
-- Configuration migration and cleanup utilities
-
-### Performance Optimization
-- Efficient ID generation without blocking the UI
-- Memory-conscious implementation
-- Garbage collection friendly
+- `localStorage` persistence with validation
+- Fallback when storage is unavailable
+- Clearing the stored configuration
 
 ## Integration
 
@@ -199,14 +155,14 @@ function createRecord() {
 
 ### Common Issues
 
-1. **Module Resolution**: Ensure proper import paths for browser utilities
-2. **Storage Errors**: localStorage may be disabled in private/incognito mode
-3. **Performance**: Large ID generation may block the UI thread
-4. **Memory**: Monitor memory usage when generating many IDs
+1. **Module Resolution**: Incorrect import paths for browser utilities cause module resolution errors.
+2. **Storage Errors**: `localStorage` may be disabled in private/incognito mode.
+3. **Performance**: Generating a large batch of IDs may block the UI thread.
+4. **Memory**: Generating many IDs increases memory usage.
 
 ### Debug Information
 
-The example provides extensive debug information:
+The example displays debug information:
 - Browser fingerprint details
 - Configuration sources and values
 - Performance metrics and timing
@@ -214,8 +170,6 @@ The example provides extensive debug information:
 
 ## Requirements
 
-- Node.js 18+ (for development)
-- Modern browser with ES2020 support
-- Vite 5.0+
-- TypeScript 5.8+
-- Built Snowflake library (automatically copied during build)
+- Node.js 22.13+ (for development)
+- Browser with ES2020 support
+- Built Snowflake library (`vp pack` in the project root)

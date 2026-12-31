@@ -17,7 +17,7 @@ export const BROWSER_CONFIG_KEYS = {
 } as const;
 
 /**
- * Generate a browser-specific worker ID based on various browser characteristics
+ * Generate a browser-specific worker ID based on browser characteristics
  *
  * Note: This ID is derived from a browser fingerprint, so multiple tabs of the same
  * browser (or environments with identical characteristics) can end up with the same
@@ -58,7 +58,7 @@ const generateBrowserWorkerId = (maxWorkerId: number): number => {
 };
 
 /**
- * Generate a datacenter ID based on timezone and other factors
+ * Generate a datacenter ID based on timezone
  *
  * Note: This ID is derived from a browser fingerprint (timezone), so multiple tabs of
  * the same browser (or environments with identical characteristics) can end up with the
@@ -191,8 +191,8 @@ export const generateBrowserConfig = ({
 };
 
 /**
- * Create a Snowflake ID generator with configuration loaded from localStorage,
- * with automatic browser-specific fallbacks
+ * Create a Snowflake ID generator using localStorage configuration
+ * with browser-derived fallbacks
  *
  * Note: Fingerprint-derived IDs can collide across multiple tabs of the same browser
  * or environments with identical characteristics. If you need to generate IDs from

@@ -1,25 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig } from "vite-plus";
-
-// Copy the built library into the examples that consume it via node_modules
-const copyToPackageExamples = () => {
-	const examples = ["examples/browser", "examples/node"];
-	const jsFiles = readdirSync("dist").filter((file) => file.endsWith(".js"));
-	const dtsFiles = readdirSync("dist").filter((file) => file.endsWith(".d.ts"));
-
-	for (const example of examples) {
-		const nodeModulesDir = resolve(example, "node_modules/@tknf/snowflake");
-		const destDir = resolve(nodeModulesDir, "dist");
-		if (!existsSync(destDir)) {
-			mkdirSync(destDir, { recursive: true });
-		}
-		for (const file of [...jsFiles, ...dtsFiles]) {
-			copyFileSync(resolve("dist", file), resolve(destDir, file));
-		}
-		copyFileSync("package.json", resolve(nodeModulesDir, "package.json"));
-	}
-};
 
 // Copy the minified IIFE bundle into the examples that load it via <script>
 const copyToIifeExamples = () => {
@@ -92,9 +73,6 @@ export default defineConfig({
 			dts: true,
 			clean: true,
 			platform: "neutral",
-			hooks: {
-				"build:done": () => copyToPackageExamples(),
-			},
 		},
 		// Browser IIFE build (minified, global `Snowflake`)
 		{
