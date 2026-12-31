@@ -1,4 +1,9 @@
-import type { SnowflakeConfig } from "./index.js";
+import type {
+	SnowflakeConfig,
+	SnowflakeEncoding,
+	SnowflakeGeneratorFactory,
+	SnowflakeIdFactory,
+} from "./index.js";
 import { createSnowflake, generateSnowflakeId } from "./index.js";
 
 /**
@@ -182,15 +187,20 @@ export const generateBrowserConfig = (): SnowflakeConfig => {
  * or environments with identical characteristics. If you need to generate IDs from
  * multiple concurrent contexts, prefer `mode: "edge"` instead.
  */
-export const createSnowflakeFromStorage = (overrides: SnowflakeConfig = {}) => {
+export const createSnowflakeFromStorage: SnowflakeGeneratorFactory = <
+	E extends SnowflakeEncoding = "decimal",
+>(
+	overrides: SnowflakeConfig<E> = {}
+) => {
 	const storageConfig = loadConfigFromStorage();
 	const browserConfig = generateBrowserConfig();
 
 	// Merge configs: overrides > localStorage > browser-generated > defaults
-	const finalConfig: SnowflakeConfig = {
+	const finalConfig: SnowflakeConfig<E> = {
 		...browserConfig,
 		...storageConfig,
 		...overrides,
+		encoding: overrides.encoding,
 	};
 
 	return createSnowflake(finalConfig);
@@ -206,15 +216,18 @@ export const createSnowflakeFromStorage = (overrides: SnowflakeConfig = {}) => {
  * or environments with identical characteristics. If you need to generate IDs from
  * multiple concurrent contexts, prefer `mode: "edge"` instead.
  */
-export const generateFromStorage = (overrides: SnowflakeConfig = {}): string => {
+export const generateFromStorage: SnowflakeIdFactory = <E extends SnowflakeEncoding = "decimal">(
+	overrides: SnowflakeConfig<E> = {}
+) => {
 	const storageConfig = loadConfigFromStorage();
 	const browserConfig = generateBrowserConfig();
 
 	// Merge configs: overrides > localStorage > browser-generated > defaults
-	const finalConfig: SnowflakeConfig = {
+	const finalConfig: SnowflakeConfig<E> = {
 		...browserConfig,
 		...storageConfig,
 		...overrides,
+		encoding: overrides.encoding,
 	};
 
 	return generateSnowflakeId(finalConfig);

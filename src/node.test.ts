@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vite-plus/test";
 import { ENV_VARS, createSnowflakeFromEnv, generateFromEnv, loadConfigFromEnv } from "./node.js";
 
 describe("Node.js Utilities", () => {
@@ -233,5 +233,12 @@ describe("Node.js Utilities", () => {
 			expect(parsed.datacenterId).toBe(15);
 			expect(parsed.workerId).toBe(25);
 		});
+	});
+
+	test("encoding の指定を ID の形式に反映する", () => {
+		process.env[ENV_VARS.WORKER_ID] = "7";
+
+		expect(typeof createSnowflakeFromEnv({ encoding: "bigint" })()).toBe("bigint");
+		expect(generateFromEnv({ encoding: "base62" })).toMatch(/^[0-9A-Za-z]{11}$/);
 	});
 });

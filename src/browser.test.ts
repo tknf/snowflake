@@ -677,4 +677,9 @@ describe("Browser Utilities", () => {
 			warnSpy.mockRestore();
 		});
 	});
+
+	test("encoding の指定を ID の形式に反映する", () => {
+		expect(typeof createSnowflakeFromStorage({ encoding: "bigint" })()).toBe("bigint");
+		expect(generateFromStorage({ encoding: "base62" })).toMatch(/^[0-9A-Za-z]{11}$/);
+	});
 });

@@ -16,9 +16,28 @@
 export type SnowflakeMode = "default" | "edge";
 
 /**
+ * The type of a generated ID for each output encoding
+ *
+ * - `"decimal"`: Decimal numeric string.
+ * - `"bigint"`: Native `bigint`, e.g. for writing to a `BIGINT` column without conversion.
+ * - `"base62"`: URL-safe string (`0-9A-Za-z`), zero-padded to 11 characters so that
+ *   lexicographic (code point) order matches generation order. It is **case-sensitive**.
+ */
+export interface SnowflakeIdByEncoding {
+	decimal: string;
+	bigint: bigint;
+	base62: string;
+}
+
+/**
+ * Snowflake ID output encoding
+ */
+export type SnowflakeEncoding = keyof SnowflakeIdByEncoding;
+
+/**
  * Snowflake ID configuration
  */
-export interface SnowflakeConfig {
+export interface SnowflakeConfig<E extends SnowflakeEncoding = "decimal"> {
 	/**
 	 * Custom epoch in milliseconds (defaults to 2020-01-01T00:00:00.000Z)
 	 *
@@ -43,6 +62,53 @@ export interface SnowflakeConfig {
 	 * Only meaningful when `mode` is `"edge"`; it is ignored in `"default"` mode.
 	 */
 	monotonic?: boolean;
+	/**
+	 * Output encoding of generated IDs (defaults to `"decimal"`).
+	 *
+	 * This only changes the representation; the underlying 63-bit value is the same.
+	 */
+	encoding?: E;
+}
+
+/**
+ * Function that creates a generator whose ID type follows `encoding`
+ *
+ * The non-generic signature comes last so that `ReturnType` resolves to `() => string`.
+ */
+export interface SnowflakeGeneratorFactory {
+	<E extends SnowflakeEncoding = "decimal">(
+		config?: SnowflakeConfig<E>
+	): () => SnowflakeIdByEncoding[E];
+	(config?: SnowflakeConfig): () => string;
+}
+
+/**
+ * Function that generates a single ID whose type follows `encoding`
+ *
+ * The non-generic signature comes last so that `ReturnType` resolves to `string`.
+ */
+export interface SnowflakeIdFactory {
+	<E extends SnowflakeEncoding = "decimal">(config?: SnowflakeConfig<E>): SnowflakeIdByEncoding[E];
+	(config?: SnowflakeConfig): string;
+}
+
+/**
+ * Options describing how an ID was generated, used to parse it back.
+ *
+ * A `SnowflakeConfig` can be passed as is.
+ */
+export interface SnowflakeParseOptions {
+	/** Epoch used for generation (defaults to 2020-01-01T00:00:00.000Z) */
+	epoch?: number;
+	/** Mode the ID was generated with (defaults to `"default"`) */
+	mode?: SnowflakeMode;
+	/**
+	 * Encoding of string IDs (defaults to `"decimal"`).
+	 *
+	 * A base62 ID can consist of digits only, so it cannot be told apart from a decimal ID
+	 * and must be specified explicitly. `bigint` IDs are accepted regardless of this option.
+	 */
+	encoding?: SnowflakeEncoding;
 }
 
 /**
@@ -89,9 +155,72 @@ const generateEntropy = (): number => {
 };
 
 /**
- * Create a Snowflake ID generator function
+ * Snowflake IDs are positive 63-bit integers, so they are always below this value
  */
-export const createSnowflake = (config: SnowflakeConfig = {}) => {
+const ID_LIMIT = 2n ** 63n;
+
+/**
+ * Base62 alphabet in ascending ASCII order, so that encoded IDs sort correctly
+ */
+const BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/**
+ * Number of base62 digits required to represent any 63-bit integer
+ */
+const BASE62_LENGTH = 11;
+
+const encodeBase62 = (id: bigint): string => {
+	let encoded = "";
+	for (let rest = id; rest > 0n; rest /= 62n) {
+		encoded = BASE62_ALPHABET[Number(rest % 62n)] + encoded;
+	}
+	return encoded.padStart(BASE62_LENGTH, "0");
+};
+
+const decodeBase62 = (id: string): bigint => {
+	let decoded = 0n;
+	for (const char of id) {
+		decoded = decoded * 62n + BigInt(BASE62_ALPHABET.indexOf(char));
+	}
+	return decoded;
+};
+
+const encoders = {
+	decimal: (id) => id.toString(),
+	bigint: (id) => id,
+	base62: encodeBase62,
+} satisfies { [K in SnowflakeEncoding]: (id: bigint) => SnowflakeIdByEncoding[K] };
+
+const encodeId = <E extends SnowflakeEncoding>(id: bigint, encoding?: E) =>
+	encoders[encoding ?? "decimal"](id) as SnowflakeIdByEncoding[E];
+
+/**
+ * Convert an ID to its underlying integer, or `null` if it is not a valid Snowflake ID
+ */
+const decodeId = (id: string | bigint, encoding: SnowflakeEncoding = "decimal"): bigint | null => {
+	let value: bigint;
+	if (typeof id === "bigint") {
+		value = id;
+	} else if (typeof id !== "string") {
+		return null;
+	} else if (encoding === "base62") {
+		if (!/^[0-9A-Za-z]{11}$/.test(id)) {
+			return null;
+		}
+		value = decodeBase62(id);
+	} else {
+		if (!/^\d+$/.test(id)) {
+			return null;
+		}
+		value = BigInt(id);
+	}
+	return value >= 0n && value < ID_LIMIT ? value : null;
+};
+
+/**
+ * Create a generator that returns the raw integer ID, before encoding
+ */
+const createRawGenerator = (config: SnowflakeConfig<SnowflakeEncoding>): (() => bigint) => {
 	const {
 		epoch = DEFAULT_EPOCH,
 		datacenterId = 0,
@@ -115,11 +244,9 @@ export const createSnowflake = (config: SnowflakeConfig = {}) => {
 	// datacenterId / workerId are ignored (and not validated) in this mode.
 	if (mode === "edge") {
 		if (!monotonic) {
-			return (): string => {
+			return (): bigint => {
 				const timestamp = Date.now();
-				const id =
-					(BigInt(timestamp - epoch) << BigInt(TIMESTAMP_SHIFT)) | BigInt(generateEntropy());
-				return id.toString();
+				return (BigInt(timestamp - epoch) << BigInt(TIMESTAMP_SHIFT)) | BigInt(generateEntropy());
 			};
 		}
 
@@ -130,7 +257,7 @@ export const createSnowflake = (config: SnowflakeConfig = {}) => {
 		let lastTimestamp = -1;
 		let lastEntropy = 0;
 
-		return (): string => {
+		return (): bigint => {
 			let timestamp = Date.now();
 
 			if (timestamp < lastTimestamp) {
@@ -152,8 +279,7 @@ export const createSnowflake = (config: SnowflakeConfig = {}) => {
 
 			lastTimestamp = timestamp;
 
-			const id = (BigInt(timestamp - epoch) << BigInt(TIMESTAMP_SHIFT)) | BigInt(lastEntropy);
-			return id.toString();
+			return (BigInt(timestamp - epoch) << BigInt(TIMESTAMP_SHIFT)) | BigInt(lastEntropy);
 		};
 	}
 
@@ -168,7 +294,7 @@ export const createSnowflake = (config: SnowflakeConfig = {}) => {
 	let lastTimestamp = -1;
 	let sequence = 0;
 
-	return (): string => {
+	return (): bigint => {
 		let timestamp = Date.now();
 
 		// Check for clock moving backwards
@@ -195,21 +321,36 @@ export const createSnowflake = (config: SnowflakeConfig = {}) => {
 		const timestampOffset = timestamp - epoch;
 
 		// Combine all components into a single ID
-		const id =
+		return (
 			(BigInt(timestampOffset) << BigInt(TIMESTAMP_SHIFT)) |
 			(BigInt(datacenterId) << BigInt(DATACENTER_SHIFT)) |
 			(BigInt(workerId) << BigInt(WORKER_SHIFT)) |
-			BigInt(sequence);
-
-		return id.toString();
+			BigInt(sequence)
+		);
 	};
+};
+
+/**
+ * Create a Snowflake ID generator function
+ *
+ * The generated ID type follows `encoding`: `bigint` for `"bigint"`, otherwise `string`.
+ */
+export const createSnowflake: SnowflakeGeneratorFactory = <E extends SnowflakeEncoding = "decimal">(
+	config: SnowflakeConfig<E> = {}
+) => {
+	const { encoding } = config;
+	const generate = createRawGenerator(config);
+	return () => encodeId(generate(), encoding);
 };
 
 /**
  * Cache of generators keyed by resolved config, so repeated calls to
  * `generateSnowflakeId` with equivalent configs share sequence state.
+ *
+ * Raw generators are cached so that calls differing only in `encoding` also share
+ * sequence state; otherwise they could emit the same ID in different encodings.
  */
-const generatorCache = new Map<string, () => string>();
+const generatorCache = new Map<string, () => bigint>();
 
 /**
  * Generate a single Snowflake ID with default configuration
@@ -218,7 +359,9 @@ const generatorCache = new Map<string, () => string>();
  * `epoch`, `datacenterId`, `workerId`, `mode`, and `monotonic`), so consecutive
  * calls preserve sequence state and remain unique even within the same millisecond.
  */
-export const generateSnowflakeId = (config: SnowflakeConfig = {}): string => {
+export const generateSnowflakeId: SnowflakeIdFactory = <E extends SnowflakeEncoding = "decimal">(
+	config: SnowflakeConfig<E> = {}
+) => {
 	const {
 		epoch = DEFAULT_EPOCH,
 		datacenterId = 0,
@@ -230,31 +373,39 @@ export const generateSnowflakeId = (config: SnowflakeConfig = {}): string => {
 
 	let generator = generatorCache.get(key);
 	if (!generator) {
-		generator = createSnowflake(config);
+		generator = createRawGenerator(config);
 		generatorCache.set(key, generator);
 	}
 
-	return generator();
+	return encodeId(generator(), config.encoding);
 };
 
 /**
- * Check whether a string is a valid Snowflake ID.
+ * Check whether a value is a valid Snowflake ID.
  *
- * A valid Snowflake ID is a non-negative integer string (digits only, no sign,
- * no decimal point) that fits within 63 bits (i.e. `< 2n ** 63n`).
+ * A valid Snowflake ID is a non-negative integer that fits within 63 bits
+ * (i.e. `< 2n ** 63n`), given as a decimal string (digits only, no sign, no decimal
+ * point) or a `bigint`. To validate a base62 ID, use `safeParseSnowflakeId` with
+ * `encoding: "base62"`.
  */
-export const isValidSnowflakeId = (id: string): boolean => {
-	if (typeof id !== "string") {
-		return false;
+export const isValidSnowflakeId = (id: string | bigint): boolean => decodeId(id) !== null;
+
+const decodeIdOrThrow = (id: string | bigint, encoding?: SnowflakeEncoding): bigint => {
+	const value = decodeId(id, encoding);
+	if (value === null) {
+		throw new Error(`Invalid Snowflake ID: ${id}`);
 	}
-	if (!/^\d+$/.test(id)) {
-		return false;
-	}
-	return BigInt(id) < 2n ** 63n;
+	return value;
 };
+
+const toParseOptions = (epochOrOptions: number | SnowflakeParseOptions): SnowflakeParseOptions =>
+	typeof epochOrOptions === "number" ? { epoch: epochOrOptions } : epochOrOptions;
 
 /**
  * Parse a Snowflake ID into its components
+ *
+ * The second argument is either the epoch or a {@link SnowflakeParseOptions} object.
+ * `mode` in the options takes precedence over the third argument.
  *
  * In `"edge"` mode the non-timestamp bits are random, so `datacenterId`, `workerId`,
  * and `sequence` are returned as `null` and the raw 22-bit value is returned as `entropy`.
@@ -263,34 +414,31 @@ export const isValidSnowflakeId = (id: string): boolean => {
  * @throws {Error} if `id` is not a valid Snowflake ID
  */
 export const parseSnowflakeId = (
-	id: string,
-	epoch = DEFAULT_EPOCH,
+	id: string | bigint,
+	epochOrOptions: number | SnowflakeParseOptions = {},
 	mode: SnowflakeMode = "default"
 ) => {
-	if (!isValidSnowflakeId(id)) {
-		throw new Error(`Invalid Snowflake ID: ${id}`);
-	}
+	const options = toParseOptions(epochOrOptions);
+	const value = decodeIdOrThrow(id, options.encoding);
 
-	const idBigInt = BigInt(id);
-
-	const timestamp = Number(idBigInt >> BigInt(TIMESTAMP_SHIFT)) + epoch;
+	const timestamp = Number(value >> BigInt(TIMESTAMP_SHIFT)) + (options.epoch ?? DEFAULT_EPOCH);
 	const date = new Date(timestamp);
 
-	if (mode === "edge") {
+	if ((options.mode ?? mode) === "edge") {
 		return {
 			timestamp,
 			datacenterId: null,
 			workerId: null,
 			sequence: null,
-			entropy: Number(idBigInt & BigInt(MAX_ENTROPY)),
+			entropy: Number(value & BigInt(MAX_ENTROPY)),
 			date,
 		};
 	}
 
 	// Extract components using bit operations
-	const datacenterId = Number((idBigInt >> BigInt(DATACENTER_SHIFT)) & BigInt(MAX_DATACENTER_ID));
-	const workerId = Number((idBigInt >> BigInt(WORKER_SHIFT)) & BigInt(MAX_WORKER_ID));
-	const sequence = Number(idBigInt & BigInt(MAX_SEQUENCE));
+	const datacenterId = Number((value >> BigInt(DATACENTER_SHIFT)) & BigInt(MAX_DATACENTER_ID));
+	const workerId = Number((value >> BigInt(WORKER_SHIFT)) & BigInt(MAX_WORKER_ID));
+	const sequence = Number(value & BigInt(MAX_SEQUENCE));
 
 	return {
 		timestamp,
@@ -309,14 +457,14 @@ export const parseSnowflakeId = (
  * instead of throwing when `id` is not a valid Snowflake ID.
  */
 export const safeParseSnowflakeId = (
-	id: string,
-	epoch = DEFAULT_EPOCH,
+	id: string | bigint,
+	epochOrOptions: number | SnowflakeParseOptions = {},
 	mode: SnowflakeMode = "default"
 ): ReturnType<typeof parseSnowflakeId> | null => {
-	if (!isValidSnowflakeId(id)) {
+	if (decodeId(id, toParseOptions(epochOrOptions).encoding) === null) {
 		return null;
 	}
-	return parseSnowflakeId(id, epoch, mode);
+	return parseSnowflakeId(id, epochOrOptions, mode);
 };
 
 /**
@@ -324,12 +472,12 @@ export const safeParseSnowflakeId = (
  *
  * @throws {Error} if `id` is not a valid Snowflake ID
  */
-export const getSnowflakeTimestamp = (id: string, epoch = DEFAULT_EPOCH): number => {
-	if (!isValidSnowflakeId(id)) {
-		throw new Error(`Invalid Snowflake ID: ${id}`);
-	}
-	const idBigInt = BigInt(id);
-	return Number(idBigInt >> BigInt(TIMESTAMP_SHIFT)) + epoch;
+export const getSnowflakeTimestamp = (
+	id: string | bigint,
+	epochOrOptions: number | SnowflakeParseOptions = {}
+): number => {
+	const { epoch = DEFAULT_EPOCH, encoding } = toParseOptions(epochOrOptions);
+	return Number(decodeIdOrThrow(id, encoding) >> BigInt(TIMESTAMP_SHIFT)) + epoch;
 };
 
 /**
@@ -337,9 +485,7 @@ export const getSnowflakeTimestamp = (id: string, epoch = DEFAULT_EPOCH): number
  *
  * @throws {Error} if `id` is not a valid Snowflake ID
  */
-export const snowflakeToDate = (id: string, epoch = DEFAULT_EPOCH): Date => {
-	if (!isValidSnowflakeId(id)) {
-		throw new Error(`Invalid Snowflake ID: ${id}`);
-	}
-	return new Date(getSnowflakeTimestamp(id, epoch));
-};
+export const snowflakeToDate = (
+	id: string | bigint,
+	epochOrOptions: number | SnowflakeParseOptions = {}
+): Date => new Date(getSnowflakeTimestamp(id, epochOrOptions));
