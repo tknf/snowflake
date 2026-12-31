@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vite-plus/test";
 import {
 	BROWSER_CONFIG_KEYS,
 	clearStoredConfig,
@@ -11,6 +11,7 @@ import {
 	parseLocalStorageInt,
 	saveConfigToStorage,
 } from "./browser.js";
+import { parseSnowflakeId } from "./index.js";
 
 // Mock global objects for testing
 const mockNavigator = {
@@ -642,6 +643,38 @@ describe("Browser Utilities", () => {
 			expect(config1.workerId).toBe(config2.workerId);
 			expect(fingerprint1.datacenterId).toBe(fingerprint2.datacenterId);
 			expect(fingerprint1.workerId).toBe(fingerprint2.workerId);
+		});
+	});
+
+	describe("localStorage に値がない場合の fingerprint の使用", () => {
+		test("localStorage が空の場合は fingerprint の ID を使用する", () => {
+			const { datacenterId, workerId } = generateBrowserConfig();
+			// 値が 0 の場合は、デフォルト値の 0 と区別できない
+			expect(datacenterId).not.toBe(0);
+			expect(workerId).not.toBe(0);
+
+			const expected = { datacenterId, workerId };
+			expect(parseSnowflakeId(createSnowflakeFromStorage()())).toMatchObject(expected);
+			expect(parseSnowflakeId(generateFromStorage())).toMatchObject(expected);
+		});
+
+		test("一部だけ保存されている場合は残りに fingerprint の ID を使用する", () => {
+			const { datacenterId } = generateBrowserConfig();
+			localStorage.setItem(BROWSER_CONFIG_KEYS.WORKER_ID, "3");
+
+			const expected = { datacenterId, workerId: 3 };
+			expect(parseSnowflakeId(createSnowflakeFromStorage()())).toMatchObject(expected);
+			expect(parseSnowflakeId(generateFromStorage())).toMatchObject(expected);
+		});
+
+		test("保存された値が不正な場合は fingerprint の ID を使用する", () => {
+			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const { datacenterId, workerId } = generateBrowserConfig();
+			localStorage.setItem(BROWSER_CONFIG_KEYS.WORKER_ID, "32");
+
+			expect(parseSnowflakeId(generateFromStorage())).toMatchObject({ datacenterId, workerId });
+			expect(warnSpy).toHaveBeenCalled();
+			warnSpy.mockRestore();
 		});
 	});
 });

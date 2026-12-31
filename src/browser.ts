@@ -125,10 +125,17 @@ export const loadConfigFromStorage = (): SnowflakeConfig => {
 	}
 
 	// Load datacenter ID from localStorage (0-31)
-	config.datacenterId = parseLocalStorageInt(BROWSER_CONFIG_KEYS.DATACENTER_ID, 0, 31);
+	// Leave the key out when there is no valid value, so that it does not override fallbacks when merged
+	const datacenterId = parseLocalStorageInt(BROWSER_CONFIG_KEYS.DATACENTER_ID, 0, 31);
+	if (datacenterId !== undefined) {
+		config.datacenterId = datacenterId;
+	}
 
 	// Load worker ID from localStorage (0-31)
-	config.workerId = parseLocalStorageInt(BROWSER_CONFIG_KEYS.WORKER_ID, 0, 31);
+	const workerId = parseLocalStorageInt(BROWSER_CONFIG_KEYS.WORKER_ID, 0, 31);
+	if (workerId !== undefined) {
+		config.workerId = workerId;
+	}
 
 	return config;
 };
