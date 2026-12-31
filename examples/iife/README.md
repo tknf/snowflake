@@ -4,15 +4,16 @@ Browser example for `@tknf/snowflake` using the IIFE (Immediately Invoked Functi
 
 ## Setup
 
-1. Build the Snowflake library first (from the project root):
+1. Install dependencies and build the library from the project root:
    ```bash
-   pnpm run build
+   vp install
+   vp pack
    ```
-   This automatically copies the IIFE build (`snowflake.min.js`) to this example directory.
+   The build copies the IIFE bundle (`snowflake.min.js`) to this example directory.
 
-2. Serve the example directory:
+2. Serve this directory:
    ```bash
-   npx serve
+   pnpm run start
    ```
 
 3. Open your browser and navigate to:

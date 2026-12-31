@@ -4,15 +4,15 @@ Node.js example for `@tknf/snowflake` covering ID generation, environment variab
 
 ## Setup
 
-1. Build the Snowflake library first (from the project root):
+1. Install dependencies and build the library from the project root:
    ```bash
-   pnpm run build
+   vp install
+   vp pack
    ```
-   This automatically copies the built files to `node_modules/@tknf/snowflake/dist/` for this example.
 
-2. Run the example:
+2. Run the example from this directory:
    ```bash
-   npx tsx main.ts
+   pnpm run start
    ```
 
 ## Features Demonstrated
@@ -38,8 +38,8 @@ Node.js example for `@tknf/snowflake` covering ID generation, environment variab
 - Uniqueness verification at scale
 
 ### Concurrency Testing
-- Multiple concurrent generators with different worker IDs
-- Uniqueness verification and throughput under load
+- Generators with different worker IDs, run one after another in a single process
+- Uniqueness verification across the workers and throughput measurement
 
 ### Node.js Specific Features
 - Process-based worker ID generation
@@ -60,10 +60,10 @@ The library supports the following environment variables:
 # Custom epoch timestamp (milliseconds)
 export SNOWFLAKE_EPOCH=1577836800000
 
-# Datacenter ID (0-31)
+# Datacenter ID (0-31 with the default bit layout)
 export SNOWFLAKE_DATACENTER_ID=5
 
-# Worker ID (0-31)
+# Worker ID (0-31 with the default bit layout)
 export SNOWFLAKE_WORKER_ID=10
 ```
 
@@ -88,25 +88,22 @@ const generator = createSnowflake({
 const customId = generator();
 ```
 
-## Performance Expectations
+## Performance
 
-Typical timings:
-- **1,000 IDs**: ~1-2ms
-- **10,000 IDs**: ~5-10ms  
-- **100,000 IDs**: ~50-100ms
-- **Throughput**: 1-2 million IDs/second
+With the default bit layout, a generator returns at most 4,096 IDs per millisecond and waits for the
+next millisecond after that, so 100,000 IDs take at least about 24 ms. Actual timings depend on the
+machine and are shown in the results.
 
 ## Output Format
 
 The example provides structured logging with timestamps and categories:
 ```
-[2024-06-17T10:00:00.000Z] ✅ [BASIC] Generated single ID: 1234567890123456789
+[2024-06-17T10:00:00.000Z] ✅ [BASIC] Generated single ID: 590480828006400000
 [2024-06-17T10:00:00.001Z] ✅ [PERF] Generated 10,000 IDs in 5.23ms
 [2024-06-17T10:00:00.002Z] ✅ [PERF] Performance: 1,912,046 IDs/second
 ```
 
 ## Requirements
 
-- Node.js 18+ (for ES modules and performance.now())
-- TypeScript support via tsx
-- Built Snowflake library (automatically copied during build)
+- Node.js 22.13+ (required by pnpm 11)
+- Built Snowflake library (`vp pack` in the project root)

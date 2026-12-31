@@ -58,7 +58,7 @@ const generateBrowserWorkerId = (maxWorkerId: number): number => {
 };
 
 /**
- * Generate a datacenter ID based on timezone and other factors
+ * Generate a datacenter ID based on timezone
  *
  * Note: This ID is derived from a browser fingerprint (timezone), so multiple tabs of
  * the same browser (or environments with identical characteristics) can end up with the

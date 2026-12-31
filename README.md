@@ -21,7 +21,7 @@
 - Supports an opt-in edge mode (`mode: 'edge'`) that fills the non-timestamp bits with cryptographic randomness instead of assigned worker IDs
 - Outputs decimal strings (default), native `bigint`, or URL-safe `base62`
 - Supports custom bit layouts for the datacenter, worker, and sequence fields (for example, more than 32 workers)
-- Uses pure functions without classes and has zero dependencies
+- Has a function-based API without classes and no runtime dependencies
 - Produces chronologically sortable IDs
 
 ## Installation
@@ -39,12 +39,17 @@ import { createSnowflake, generateSnowflakeId } from '@tknf/snowflake';
 
 // Create a generator function
 const generateId = createSnowflake();
-const id1 = generateId(); // "1234567890123456789"
-const id2 = generateId(); // "1234567890123456790"
+const id1 = generateId(); // "926321432391057408"
+const id2 = generateId(); // "926321432391057409"
 
 // Or generate a single ID
-const id = generateSnowflakeId(); // "1234567890123456791"
+const id = generateSnowflakeId(); // "926321432399446016"
 ```
+
+> Create one generator and reuse it. Each `createSnowflake` generator has its own sequence, so two
+> generators with the same `datacenterId` and `workerId` can return the same ID within the same
+> millisecond. `generateSnowflakeId` shares one generator per config, but not with the generators
+> returned by `createSnowflake`.
 
 ### Custom Configuration
 
@@ -63,8 +68,8 @@ const id = generateId();
 ### Edge Mode (Entropy)
 
 For serverless / edge runtimes (e.g. Cloudflare Workers) where you **cannot assign a stable
-`workerId`** to each ephemeral isolate, use `mode: 'edge'`. The 22 non-timestamp bits are filled
-with **cryptographic randomness** (`crypto.getRandomValues`) instead of an assigned
+`workerId`** to each ephemeral isolate, use `mode: 'edge'`. The non-timestamp bits (22 by default)
+are filled with **cryptographic randomness** (`crypto.getRandomValues`) instead of an assigned
 `(datacenterId, workerId)` and sequence. This removes the need for worker-id assignment and
 provides **probabilistic** uniqueness via "timestamp + 22-bit entropy".
 
@@ -73,15 +78,15 @@ import { createSnowflake } from '@tknf/snowflake';
 
 // No datacenterId / workerId required
 const generateId = createSnowflake({ mode: 'edge', epoch: 1640995200000 });
-const id = generateId(); // "1843927461029384756" (numeric string, chronologically sortable)
+const id = generateId(); // "529448671645794301" (numeric string, chronologically sortable)
 ```
 
 - `mode` defaults to `'default'` (the existing assigned worker-id behavior). `'edge'` is opt-in.
 - In edge mode `datacenterId` / `workerId` are **ignored** (even if provided).
-- The output is unchanged: a numeric string that fits in a 63-bit positive integer (storable in a
+- The output format is the same as in default mode: by default, a numeric string that fits in a 63-bit positive integer (storable in a
   SQLite / Turso `INTEGER` column) and remains chronologically sortable at millisecond granularity.
 
-> **Uniqueness is probabilistic.** 22 bits = 4,194,304 possibilities per millisecond. When `k` IDs
+> **Uniqueness is probabilistic.** With the default layout, 22 bits = 4,194,304 possibilities per millisecond. When `k` IDs
 > are generated within the same millisecond, the collision probability (birthday bound) is
 > approximately `k² / (2·2²²)` (e.g. ~0.12% at 100 IDs/ms). Because of this, consumers **should add
 > a DB `UNIQUE` constraint and retry-on-collision as a backstop** so that even a theoretical
@@ -89,16 +94,16 @@ const id = generateId(); // "1843927461029384756" (numeric string, chronological
 
 #### Clock-backwards behavior
 
-- **`default` mode**: if the system clock moves backwards, `createSnowflake()` **throws** an
+- **`default` mode**: if the system clock moves backwards, the generator **throws** an
   error (`"Clock moved backwards. Refusing to generate id"`) to avoid emitting a duplicate or
   out-of-order ID.
 - **`edge` mode**: backwards clock movement is **not** checked, and generation **continues**
   regardless. This is intentional: edge mode is meant to keep working in ephemeral/serverless
-  environments without throwing, and the 22 bits of entropy already make the resulting
+  environments without throwing, and the entropy (22 bits by default) already makes the resulting
   collision risk negligible.
 
 Approximate collision probability for `n` IDs generated within the same millisecond in edge
-mode (birthday approximation, `p ≈ n² / 2²³`):
+mode with the default bit layout (birthday approximation, `p ≈ n² / 2²³`):
 
 | IDs per millisecond | Collision probability |
 | -------------------- | ---------------------- |
@@ -128,7 +133,7 @@ const id2 = generateId();
 - Within the same millisecond, instead of drawing a fresh random entropy value each time,
   the generator increments the previous entropy value. This makes every ID produced by a
   single `createSnowflake` generator strictly unique and sorted in generation order.
-- If the 22-bit entropy space is exhausted within a millisecond, the generator waits for
+- If the entropy space (22 bits by default) is exhausted within a millisecond, the generator waits for
   the next millisecond and draws a fresh random entropy value.
 - If the system clock moves backwards, the generator does **not** throw; it keeps using
   the last observed timestamp so IDs keep increasing monotonically instead of duplicating
@@ -280,7 +285,7 @@ const generator = createSnowflake({
   workerId: 2
 });
 
-const id = generator(); // "1234567890123456789"
+const id = generator(); // "264905530269638656"
 ```
 
 #### `generateSnowflakeId(config?)`
@@ -307,7 +312,7 @@ Parses a Snowflake ID into its components.
 - `id` (string | bigint): Snowflake ID to parse
 - `options` (optional): `{ epoch, mode, encoding, bits }`. The config used for generation can be passed as is. `encoding` is required for base62 IDs, because they cannot be told apart from decimal IDs; `bigint` IDs are always accepted.
 - `epoch` (number, optional): Epoch used for generation (default: 2020-01-01)
-- `mode` (`'default' | 'edge'`, optional): Mode the ID was generated with (default: `'default'`). Edge IDs are bit-indistinguishable from default IDs, so you must pass the mode you generated with.
+- `mode` (`'default' | 'edge'`, optional): Mode the ID was generated with (default: `'default'`). `mode` in `options` takes precedence. Edge IDs are bit-indistinguishable from default IDs, so you must pass the mode you generated with.
 
 **Returns (default mode):** Object containing:
 - `timestamp` (number): Generation timestamp
@@ -318,27 +323,49 @@ Parses a Snowflake ID into its components.
 - `date` (Date): Generation date
 
 **Returns (edge mode):** In edge mode the non-timestamp bits are random, so the worker fields are
-**meaningless**. They are returned as `null` and the raw 22-bit value is returned as `entropy`:
+**meaningless**. They are returned as `null` and the raw value is returned as `entropy`:
 - `timestamp` (number): Generation timestamp
 - `datacenterId` / `workerId` / `sequence` (null): Not meaningful in edge mode
-- `entropy` (number): The 22-bit random value (0–4,194,303)
+- `entropy` (number): The random value (0–4,194,303 with the default bit layout)
 - `date` (Date): Generation date
 
 ```typescript
 // default mode
-const parsed = parseSnowflakeId("1234567890123456789");
+const parsed = parseSnowflakeId("264905530269638656");
 // { timestamp: 1640995200123, datacenterId: 1, workerId: 2, sequence: 0, entropy: null, date: ... }
 
 // base62
 const base62Parsed = parseSnowflakeId("16QYqHSCt3g", { encoding: "base62" });
 
 // edge mode
-const edgeParsed = parseSnowflakeId("1843927461029384756", 1640995200000, "edge");
-// { timestamp: ..., datacenterId: null, workerId: null, sequence: null, entropy: 4194301, date: ... }
+const edgeParsed = parseSnowflakeId("529448671645794301", 1640995200000, "edge");
+// { timestamp: 1767225600000, datacenterId: null, workerId: null, sequence: null, entropy: 4194301, date: ... }
 ```
 
 > `getSnowflakeTimestamp` and `snowflakeToDate` read only the timestamp bits, so they work
 > identically for both default and edge IDs (no `mode` argument needed).
+
+#### `safeParseSnowflakeId(id, epoch?, mode?)` / `safeParseSnowflakeId(id, options?)`
+
+Same as `parseSnowflakeId`, but returns `null` instead of throwing when the ID is invalid. Invalid
+`bits` still throw.
+
+```typescript
+safeParseSnowflakeId("invalid"); // null
+safeParseSnowflakeId("16QYqHSCt3g", { encoding: "base62" })?.date;
+```
+
+#### `isValidSnowflakeId(id)`
+
+Checks whether a decimal string or `bigint` is a non-negative integer that fits in 63 bits. It
+does not accept base62 IDs; use `safeParseSnowflakeId` with `encoding: 'base62'` for those.
+
+**Returns:** `boolean`
+
+```typescript
+isValidSnowflakeId("264905530269638656"); // true
+isValidSnowflakeId("invalid");            // false
+```
 
 #### `getSnowflakeTimestamp(id, epochOrOptions?)`
 
@@ -351,7 +378,7 @@ Extracts timestamp from a Snowflake ID.
 **Returns:** Timestamp in milliseconds
 
 ```typescript
-const timestamp = getSnowflakeTimestamp("1234567890123456789");
+const timestamp = getSnowflakeTimestamp("264905530269638656");
 console.log(timestamp); // 1640995200123
 ```
 
@@ -366,7 +393,7 @@ Converts a Snowflake ID to a Date object.
 **Returns:** Date object
 
 ```typescript
-const date = snowflakeToDate("1234567890123456789");
+const date = snowflakeToDate("264905530269638656");
 console.log(date); // 2022-01-01T00:00:00.123Z
 ```
 
@@ -379,6 +406,8 @@ Import from `@tknf/snowflake/node` for Node.js-specific features:
 - `SNOWFLAKE_EPOCH`: Custom epoch timestamp
 - `SNOWFLAKE_DATACENTER_ID`: Datacenter ID (0-31)
 - `SNOWFLAKE_WORKER_ID`: Worker ID (0-31)
+
+The ranges change when you pass [`bits`](#custom-bit-layout).
 
 #### `loadConfigFromEnv({ bits }?)`
 
@@ -421,6 +450,8 @@ Import from `@tknf/snowflake/browser` for browser-specific features:
 - `snowflake.datacenterId`: Datacenter ID (0-31)
 - `snowflake.workerId`: Worker ID (0-31)
 
+The ranges change when you pass [`bits`](#custom-bit-layout).
+
 #### `generateBrowserConfig({ bits }?)`
 
 Generates browser-specific configuration based on browser characteristics (user agent, timezone, screen properties, etc.).
@@ -458,7 +489,7 @@ const generator = createSnowflakeFromStorage({ epoch: 1640995200000 });
 
 #### `generateFromStorage(overrides?)`
 
-Generates a single ID with localStorage configuration.
+Generates a single ID with localStorage configuration and browser fingerprinting fallback.
 
 ```typescript
 const id = generateFromStorage({ workerId: 15 });
@@ -498,7 +529,8 @@ const fingerprint = getBrowserFingerprint();
 
 ## ID Format
 
-Snowflake IDs are 64-bit integers composed of:
+Snowflake IDs are 64-bit integers. The default layout is shown below; the widths of all fields except
+the unused bit change with [`bits`](#custom-bit-layout).
 
 ```
  1 bit   |  41 bits  |  5 bits   |  5 bits  | 12 bits
@@ -581,13 +613,14 @@ function createNewRecord() {
 // sw.js
 importScripts('https://unpkg.com/@tknf/snowflake/dist/snowflake.min.js');
 
+// Create once, not per message, so that IDs stay unique within the same millisecond
+const generator = Snowflake.createSnowflake({
+  datacenterId: 1,
+  workerId: 5
+});
+
 self.addEventListener('message', (event) => {
   if (event.data.type === 'GENERATE_ID') {
-    const generator = Snowflake.createSnowflake({
-      datacenterId: 1,
-      workerId: 5
-    });
-    
     const id = generator();
     
     // Send back to main thread
@@ -603,7 +636,8 @@ self.addEventListener('message', (event) => {
 });
 
 // Main thread
-navigator.serviceWorker.controller.postMessage({
+const registration = await navigator.serviceWorker.ready;
+registration.active.postMessage({
   type: 'GENERATE_ID'
 });
 ```
@@ -648,7 +682,7 @@ const generateId = createSnowflake({ mode: 'edge', monotonic: true });
 Within the same isolate, IDs are guaranteed to be strictly unique and sorted in generation
 order, even when produced in the same millisecond. See
 [Monotonic edge mode](#monotonic-edge-mode) for the full guarantees and behavior when the
-22-bit entropy space is exhausted.
+entropy space is exhausted.
 
 #### Durable Objects
 
@@ -673,9 +707,9 @@ export class IdGenerator extends DurableObject {
 }
 ```
 
-> `workerId` only has 32 (0-31) possible values, so with more than 32 concurrently active DO
-> instances, different instances can derive the same `workerId` and collide. If you expect
-> more than 32 instances, use `mode: 'edge'` instead.
+> This only guarantees uniqueness within one DO instance. `workerId` has 32 (0-31) possible values,
+> so any two instances have a 1 in 32 chance of deriving the same one, and can then return the same
+> ID. If IDs must be unique across instances, use `mode: 'edge'` instead.
 
 #### Service Worker
 
@@ -700,26 +734,25 @@ console.log(config1.workerId === config2.workerId); // true - same browser = sam
 
 The repository includes examples for different environments:
 
+- **`examples/browser/`**: Browser example with Vite+ and TypeScript
 - **`examples/iife/`**: IIFE browser example with localStorage integration
 - **`examples/node/`**: Node.js example with environment variables
 - **`examples/worker/`**: Service Worker example with background generation
 
 ### Running Examples
 
+The examples are part of the pnpm workspace, so install dependencies and build the library once from
+the repository root:
+
 ```bash
-# IIFE Browser Example
-cd examples/iife
-pnpm install
-pnpm run start
+vp install
+vp pack
+```
 
-# Node.js Example  
-cd examples/node
-pnpm install
-pnpm run start
+Then start an example from its directory (`browser`, `iife`, `node` or `worker`):
 
-# Service Worker Example
-cd examples/worker
-pnpm install
+```bash
+cd examples/browser
 pnpm run start
 ```
 
@@ -769,6 +802,7 @@ src/
 └── browser.test.ts  # Browser utilities tests
 
 examples/
+├── browser/         # Browser example (Vite+)
 ├── iife/            # IIFE browser example
 ├── node/            # Node.js example
 └── worker/          # Service Worker example
@@ -776,8 +810,9 @@ examples/
 
 ## Requirements
 
-- **Runtime**: No runtime dependencies
-- **Development**: Node.js 18+ for building and testing
+- **Runtime**: An environment with `BigInt`. Edge mode also needs a global `crypto.getRandomValues`,
+  which is available by default in Node.js 20 and later
+- **Development**: Node.js 22.13+ (required by pnpm 11)
 
 ## License
 
@@ -789,5 +824,5 @@ MIT License - see [LICENSE](LICENSE) file for details.
 2. Create a feature branch
 3. Make your changes
 4. Ensure checks pass: `vp check`
-5. Ensure tests pass: `vp test`
+5. Ensure tests pass: `vp test run`
 6. Submit a pull request

@@ -1,26 +1,21 @@
 # Snowflake Browser Example
 
-Browser example for `@tknf/snowflake` built with Vite and TypeScript, using `localStorage` persistence and browser fingerprinting.
+Browser example for `@tknf/snowflake` built with Vite+ and TypeScript, using `localStorage` persistence and browser fingerprinting.
 
 ## Setup
 
-1. Build the Snowflake library first (from the project root):
+1. Install dependencies and build the library from the project root:
    ```bash
-   pnpm run build
-   ```
-   This automatically copies the built files to `node_modules/@tknf/snowflake/dist/` for this example.
-
-2. Install dependencies:
-   ```bash
-   pnpm install
+   vp install
+   vp pack
    ```
 
-3. Start the development server:
+2. Start the development server from this directory:
    ```bash
    pnpm run start
    ```
 
-4. Open your browser and navigate to:
+3. Open your browser and navigate to:
    ```
    http://localhost:3000
    ```
@@ -53,11 +48,11 @@ Browser example for `@tknf/snowflake` built with Vite and TypeScript, using `loc
 
 ### UI and Diagnostics
 - Tabbed interface with keyboard shortcuts
-- Live generation statistics and Chrome memory usage tracking
+- Performance test statistics and memory usage (Chrome only)
 
 ## Technology Stack
 
-- Vite
+- Vite+
 - TypeScript (ES Modules)
 - Browser APIs: `localStorage`, `performance.memory`, `navigator`
 
@@ -66,7 +61,7 @@ Browser example for `@tknf/snowflake` built with Vite and TypeScript, using `loc
 Browsers with ES2020 support:
 - Chrome 80+
 - Firefox 74+
-- Safari 13.1+
+- Safari 14+
 - Edge 80+
 
 Requirements:
@@ -75,13 +70,11 @@ Requirements:
 - Performance API
 - `localStorage` (optional; falls back when unavailable)
 
-## Performance Expectations
+## Performance
 
-Typical timings:
-- **1,000 IDs**: ~1-2ms
-- **10,000 IDs**: ~5-15ms
-- **100,000 IDs**: ~50-150ms
-- **Throughput**: 500K-2M IDs/second
+With the default bit layout, a generator returns at most 4,096 IDs per millisecond and waits for the
+next millisecond after that, so 100,000 IDs take at least about 24 ms. Actual timings depend on the
+machine and are shown in the results.
 
 ## Example Usage
 
@@ -136,7 +129,7 @@ pnpm run start
 ### Storage Management
 - `localStorage` persistence with validation
 - Fallback when storage is unavailable
-- Configuration migration and cleanup utilities
+- Clearing the stored configuration
 
 ## Integration
 
@@ -177,8 +170,6 @@ The example displays debug information:
 
 ## Requirements
 
-- Node.js 18+ (for development)
+- Node.js 22.13+ (for development)
 - Browser with ES2020 support
-- Vite 5.0+
-- TypeScript 5.8+
-- Built Snowflake library (automatically copied during build)
+- Built Snowflake library (`vp pack` in the project root)

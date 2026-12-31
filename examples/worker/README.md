@@ -4,15 +4,16 @@ Service Worker example for `@tknf/snowflake`. Running ID generation in a Service
 
 ## Setup
 
-1. Build the Snowflake library first (from the project root):
+1. Install dependencies and build the library from the project root:
    ```bash
-   pnpm run build
+   vp install
+   vp pack
    ```
-   This automatically copies the IIFE build (`snowflake.min.js`) to this example directory.
+   The build copies the IIFE bundle (`snowflake.min.js`) to this example directory.
 
-2. Serve the example directory:
+2. Serve this directory:
    ```bash
-   npx serve
+   pnpm run start
    ```
 
 3. Open your browser and navigate to:
@@ -41,22 +42,18 @@ Service Worker example for `@tknf/snowflake`. Running ID generation in a Service
 - Extracting timestamps and converting IDs to dates
 
 ### Background Generation
-- Continuous non-blocking generation in the background
-- Automatic rate limiting
+- One ID every 500 ms, stopping automatically after 20 IDs
 - Start/stop controls
 
 ## Browser Compatibility
 
-Service Workers are supported in:
-- Chrome 40+
-- Firefox 44+
-- Safari 11.1+
-- Edge 17+
+Browsers with Service Worker, BigInt and ES2020 support:
+- Chrome 80+
+- Firefox 74+
+- Safari 14+
+- Edge 80+
 
-Requirements:
-- HTTPS or localhost environment
-- Browser with Service Worker support
-- ES2020 features (BigInt support)
+The page must be served over HTTPS or from `localhost`.
 
 ## Security Considerations
 
@@ -94,21 +91,21 @@ Requirements:
 To integrate Service Worker ID generation in your application:
 
 ```javascript
-// Register Service Worker
-const registration = await navigator.serviceWorker.register('/sw.js');
-
-// Wait for activation
-await navigator.serviceWorker.ready;
-
-// Generate ID
-navigator.serviceWorker.controller.postMessage({
-    type: 'GENERATE_ID'
-});
-
 // Handle response
 navigator.serviceWorker.addEventListener('message', (event) => {
     if (event.data.type === 'ID_GENERATED') {
         console.log('Generated ID:', event.data.data.id);
     }
+});
+
+// Register Service Worker
+await navigator.serviceWorker.register('/sw.js');
+
+// Wait for activation
+const registration = await navigator.serviceWorker.ready;
+
+// Generate ID
+registration.active.postMessage({
+    type: 'GENERATE_ID'
 });
 ```
