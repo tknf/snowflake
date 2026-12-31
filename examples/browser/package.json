@@ -3,14 +3,17 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "vite",
-		"build": "vite build",
-		"preview": "vite preview",
-		"start": "vite"
+		"dev": "vp dev",
+		"build": "vp build",
+		"preview": "vp preview",
+		"start": "vp dev"
+	},
+	"dependencies": {
+		"@tknf/snowflake": "workspace:*"
 	},
 	"devDependencies": {
 		"@types/node": "^20.0.0",
 		"typescript": "^5.8.0",
-		"vite": "^5.0.0"
+		"vite-plus": "catalog:"
 	}
 }

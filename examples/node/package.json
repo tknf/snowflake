@@ -5,6 +5,9 @@
 	"scripts": {
 		"start": "tsx main.ts"
 	},
+	"dependencies": {
+		"@tknf/snowflake": "workspace:*"
+	},
 	"devDependencies": {
 		"tsx": "^4.20.3"
 	}
