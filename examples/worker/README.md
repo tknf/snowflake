@@ -1,6 +1,6 @@
 # Snowflake Service Worker Example
 
-This example demonstrates how to use the Snowflake ID generator library inside a Service Worker. Service Workers run in the background, separate from the main browser thread, making them ideal for tasks that shouldn't block the user interface.
+Service Worker example for `@tknf/snowflake`. Running ID generation in a Service Worker keeps it off the main browser thread.
 
 ## Setup
 
@@ -26,31 +26,24 @@ This example demonstrates how to use the Snowflake ID generator library inside a
 ## Features Demonstrated
 
 ### Basic ID Generation
-- Generate single Snowflake IDs
-- Generate multiple IDs in batch
-- Verify ID uniqueness
+- Single and batch Snowflake ID generation
+- Uniqueness verification
 
 ### Custom Configuration
-- Set custom datacenter ID (0-31)
-- Set custom worker ID (0-31)
-- Generate IDs with specific configuration
+- Custom datacenter ID (0-31) and worker ID (0-31) configuration
 
 ### Performance Testing
-- Generate large numbers of IDs (100-10,000)
-- Measure generation performance
-- Verify uniqueness at scale
-- Background performance testing
+- Batch generation benchmarks (100-10,000 IDs) and throughput measurement
+- Uniqueness verification at scale
 
 ### ID Analysis
-- Parse Snowflake IDs into components
-- Extract timestamps and dates
-- Display detailed ID breakdown
+- Parsing Snowflake IDs into components
+- Extracting timestamps and converting IDs to dates
 
 ### Background Generation
-- Continuous ID generation in background
-- Non-blocking operation
+- Continuous non-blocking generation in the background
 - Automatic rate limiting
-- Stop/start controls
+- Start/stop controls
 
 ## Browser Compatibility
 
@@ -62,40 +55,39 @@ Service Workers are supported in:
 
 Requirements:
 - HTTPS or localhost environment
-- Modern browser with Service Worker support
+- Browser with Service Worker support
 - ES2020 features (BigInt support)
 
 ## Security Considerations
 
-- Service Workers run in a secure context (HTTPS required)
-- No access to localStorage (uses different storage mechanisms)
-- Limited API access compared to main thread
-- Cross-origin restrictions apply
+- Service Workers require a secure context (HTTPS or `localhost`).
+- Service Workers cannot access `localStorage` and have more limited API access than the main thread.
+- Cross-origin restrictions apply.
 
 ## Development Notes
 
 ### Debugging
-- Use browser DevTools → Application → Service Workers
-- Console logs appear in Service Worker DevTools context
-- Network tab shows Service Worker network activity
+- Registrations can be inspected in browser DevTools → Application → Service Workers.
+- Console logs appear in the Service Worker DevTools context.
+- The Network tab shows Service Worker network activity.
 
 ### Lifecycle
-- Service Workers persist between page visits
-- Automatic updates when `sw.js` changes
-- Manual unregistration available
+- Service Workers persist between page visits.
+- The browser updates the worker automatically when `sw.js` changes.
+- Workers can be unregistered manually.
 
 ### Performance
-- Service Workers add minimal overhead
-- ID generation performance similar to main thread
-- Message passing has small latency cost
-- Background generation doesn't block UI
+- Service Workers add minimal overhead.
+- ID generation performance is similar to the main thread.
+- Message passing adds a small latency cost.
+- Background generation does not block the UI.
 
 ## Common Issues
 
-1. **HTTPS Requirement**: Service Workers require HTTPS (except localhost)
-2. **Caching**: Browser may cache Service Worker script
-3. **Scope**: Service Worker scope affects what it can control
-4. **Registration**: Must wait for registration completion
+1. **HTTPS Requirement**: Service Workers require HTTPS (except on `localhost`).
+2. **Caching**: The browser may cache the Service Worker script.
+3. **Scope**: A Service Worker's scope affects what it can control.
+4. **Registration**: You must wait for registration to complete.
 
 ## Integration
 

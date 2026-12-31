@@ -15,26 +15,22 @@
 [![GitHub last commit](https://img.shields.io/github/last-commit/tknf/snowflake)](https://github.com/tknf/snowflake/commits/main)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/tknf/snowflake)
 
-## ✨ Features
+## Features
 
-- **Multi-platform Support**: Works in browsers, Node.js, Service Workers, and Edge Workers (Cloudflare Workers, etc.)
-- **Edge Mode (Entropy)**: Optional `mode: 'edge'` generates IDs with cryptographic randomness — no worker-id assignment needed for serverless/edge runtimes
-- **Output Encodings**: Decimal string (default), native `bigint`, or short URL-safe `base62`
-- **Custom Bit Layout**: Adjust the datacenter / worker / sequence widths, e.g. for more than 32 workers
-- **Zero Dependencies**: Lightweight with no external dependencies
-- **Functional Style**: Pure functions without classes
-- **Time-sortable**: IDs are chronologically sortable
-- **High Performance**: Fast ID generation with built-in sequence handling
-- **TypeScript**: Full type support with comprehensive type definitions
-- **Service Worker Support**: Generate IDs in background contexts without blocking the main thread
+- Runs in browsers, Node.js, Service Workers, and Edge Workers (such as Cloudflare Workers)
+- Supports an opt-in edge mode (`mode: 'edge'`) that fills the non-timestamp bits with cryptographic randomness instead of assigned worker IDs
+- Outputs decimal strings (default), native `bigint`, or URL-safe `base62`
+- Supports custom bit layouts for the datacenter, worker, and sequence fields (for example, more than 32 workers)
+- Uses pure functions without classes and has zero dependencies
+- Produces chronologically sortable IDs
 
-## 📦 Installation
+## Installation
 
 ```bash
 npm install @tknf/snowflake
 ```
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Basic Usage
 
@@ -67,10 +63,10 @@ const id = generateId();
 ### Edge Mode (Entropy)
 
 For serverless / edge runtimes (e.g. Cloudflare Workers) where you **cannot assign a stable
-`workerId`** to each ephemeral isolate, use `mode: 'edge'`. Instead of an assigned
-`(datacenterId, workerId)` + sequence, the 22 non-timestamp bits are filled with
-**cryptographic randomness** (`crypto.getRandomValues`). This removes the need for any
-worker-id assignment and ensures uniqueness **probabilistically** via "timestamp + 22-bit entropy".
+`workerId`** to each ephemeral isolate, use `mode: 'edge'`. The 22 non-timestamp bits are filled
+with **cryptographic randomness** (`crypto.getRandomValues`) instead of an assigned
+`(datacenterId, workerId)` and sequence. This removes the need for worker-id assignment and
+provides **probabilistic** uniqueness via "timestamp + 22-bit entropy".
 
 ```typescript
 import { createSnowflake } from '@tknf/snowflake';
@@ -82,11 +78,11 @@ const id = generateId(); // "1843927461029384756" (numeric string, chronological
 
 - `mode` defaults to `'default'` (the existing assigned worker-id behavior). `'edge'` is opt-in.
 - In edge mode `datacenterId` / `workerId` are **ignored** (even if provided).
-- The output is unchanged: a numeric string that fits a 63-bit positive integer (storable in a
+- The output is unchanged: a numeric string that fits in a 63-bit positive integer (storable in a
   SQLite / Turso `INTEGER` column) and remains chronologically sortable at millisecond granularity.
 
-> **Uniqueness is probabilistic.** 22 bits = 4,194,304 possibilities per millisecond. When
-> generating `k` IDs within the same millisecond the collision probability (birthday bound) is
+> **Uniqueness is probabilistic.** 22 bits = 4,194,304 possibilities per millisecond. When `k` IDs
+> are generated within the same millisecond, the collision probability (birthday bound) is
 > approximately `k² / (2·2²²)` (e.g. ~0.12% at 100 IDs/ms). Because of this, consumers **should add
 > a DB `UNIQUE` constraint and retry-on-collision as a backstop** so that even a theoretical
 > collision causes no actual harm.
@@ -96,8 +92,8 @@ const id = generateId(); // "1843927461029384756" (numeric string, chronological
 - **`default` mode**: if the system clock moves backwards, `createSnowflake()` **throws** an
   error (`"Clock moved backwards. Refusing to generate id"`) to avoid emitting a duplicate or
   out-of-order ID.
-- **`edge` mode**: clock-backwards is **not** checked, and generation **continues** regardless.
-  This is intentional — edge mode's whole purpose is to keep working in ephemeral/serverless
+- **`edge` mode**: backwards clock movement is **not** checked, and generation **continues**
+  regardless. This is intentional: edge mode is meant to keep working in ephemeral/serverless
   environments without throwing, and the 22 bits of entropy already make the resulting
   collision risk negligible.
 
@@ -134,7 +130,7 @@ const id2 = generateId();
   single `createSnowflake` generator strictly unique and sorted in generation order.
 - If the 22-bit entropy space is exhausted within a millisecond, the generator waits for
   the next millisecond and draws a fresh random entropy value.
-- If the system clock moves backwards, the generator does **not** throw — it keeps using
+- If the system clock moves backwards, the generator does **not** throw; it keeps using
   the last observed timestamp so IDs keep increasing monotonically instead of duplicating
   or going out of order.
 - Uniqueness and ordering guarantees apply **per generator**. Across multiple independent
@@ -257,7 +253,7 @@ saveConfigToStorage({ datacenterId: 5, workerId: 10 });
 const id3 = generateFromStorage();
 ```
 
-## 📚 API Reference
+## API Reference
 
 ### Core Functions
 
@@ -271,7 +267,7 @@ Creates a Snowflake ID generator function.
   - `datacenterId` (number): Datacenter ID (0-31, default: 0). Ignored when `mode` is `'edge'`.
   - `workerId` (number): Worker ID (0-31, default: 0). Ignored when `mode` is `'edge'`.
   - `mode` (`'default' | 'edge'`): Generation mode (default: `'default'`). See [Edge Mode (Entropy)](#edge-mode-entropy).
-  - `monotonic` (boolean): Enable monotonic entropy in `'edge'` mode (default: `false`). Ignored in `'default'` mode. See [Monotonic edge mode](#monotonic-edge-mode).
+  - `monotonic` (boolean): Monotonic entropy for `'edge'` mode (default: `false`). Ignored in `'default'` mode. See [Monotonic edge mode](#monotonic-edge-mode).
   - `encoding` (`'decimal' | 'bigint' | 'base62'`): Output encoding (default: `'decimal'`). See [Output Encoding](#output-encoding).
   - `bits` (`{ datacenter?, worker?, sequence? }`): Bit widths of the components (default: 5 / 5 / 12). Changes the ID ranges above. See [Custom Bit Layout](#custom-bit-layout).
 
@@ -493,7 +489,7 @@ clearStoredConfig();
 
 #### `getBrowserFingerprint()`
 
-Gets detailed browser fingerprint for debugging purposes.
+Gets the browser fingerprint for debugging.
 
 ```typescript
 const fingerprint = getBrowserFingerprint();
@@ -526,7 +522,7 @@ unused   | timestamp |   random entropy (crypto)
 - **Timestamp (41 bits)**: Milliseconds since custom epoch (same position as default mode)
 - **Entropy (22 bits)**: `crypto.getRandomValues` (0-4,194,303)
 
-## 💡 Examples
+## Examples
 
 ### High-Frequency Generation
 
@@ -620,9 +616,9 @@ In Workers your code runs across many ephemeral isolates, so you cannot assign a
 (reading `env.WORKER_ID` gives every isolate the same value, which risks collisions). Use
 `mode: 'edge'` so uniqueness comes from cryptographic entropy instead of an assigned worker number.
 
-Create the generator **once at module scope**, not per-request — this lets an isolate that gets
-reused across requests keep its state (and, for monotonic edge mode below, its ordering
-guarantees) instead of paying setup cost on every invocation:
+Create the generator **once at module scope**, not per request. This lets a reused isolate keep
+its state (and, for monotonic edge mode below, its ordering guarantees) instead of paying setup
+cost on every invocation:
 
 ```typescript
 import { createSnowflake } from '@tknf/snowflake';
@@ -637,7 +633,7 @@ export default {
 } satisfies ExportedHandler;
 ```
 
-> Edge mode is probabilistic — pair it with a DB `UNIQUE` constraint and retry-on-collision
+> Edge mode is probabilistic; pair it with a DB `UNIQUE` constraint and retry-on-collision
 > (e.g. when using a single-writer Turso/SQLite). See [Edge Mode (Entropy)](#edge-mode-entropy).
 
 #### High-throughput single context: monotonic edge mode
@@ -657,9 +653,9 @@ order, even when produced in the same millisecond. See
 #### Durable Objects
 
 A Durable Object instance processes requests serially (one at a time, single-threaded), so
-the collision risk that motivates edge mode's entropy-based ID doesn't apply within a single
-DO — `default` mode is safe to use there. Derive a stable `workerId` from the DO's own ID so
-IDs generated by the same instance share a consistent worker identity:
+the collision risk that motivates edge mode does not apply within a single DO; `default` mode is
+safe to use there. Derive a stable `workerId` from the DO's own ID so IDs generated by the same
+instance share a consistent worker identity:
 
 ```typescript
 import { DurableObject } from 'cloudflare:workers';
@@ -702,17 +698,11 @@ console.log(config1.workerId === config2.workerId); // true - same browser = sam
 
 ## Example Usage
 
-The library includes comprehensive examples for different environments:
+The repository includes examples for different environments:
 
 - **`examples/iife/`**: IIFE browser example with localStorage integration
 - **`examples/node/`**: Node.js example with environment variables
 - **`examples/worker/`**: Service Worker example with background generation
-
-Each example includes:
-- Complete working code
-- Performance testing
-- Error handling
-- Detailed README with setup instructions
 
 ### Running Examples
 
@@ -733,9 +723,9 @@ pnpm install
 pnpm run start
 ```
 
-## 🛠️ Development
+## Development
 
-This project uses [Vite+](https://viteplus.dev) as its unified toolchain — bundling with tsdown, linting with Oxlint, formatting with Oxfmt, and testing with Vitest, all driven by the `vp` CLI.
+This project uses [Vite+](https://viteplus.dev) as its unified toolchain: bundling with tsdown, linting with Oxlint, formatting with Oxfmt, and testing with Vitest, all driven by the `vp` CLI.
 
 ### Setup
 
@@ -784,17 +774,16 @@ examples/
 └── worker/          # Service Worker example
 ```
 
-## 🔧 Requirements
+## Requirements
 
 - **Runtime**: No runtime dependencies
 - **Development**: Node.js 18+ for building and testing
-- **TypeScript**: Full type support included
 
-## 📄 License
+## License
 
 MIT License - see [LICENSE](LICENSE) file for details.
 
-## 🤝 Contributing
+## Contributing
 
 1. Fork the repository
 2. Create a feature branch
@@ -802,7 +791,3 @@ MIT License - see [LICENSE](LICENSE) file for details.
 4. Ensure checks pass: `vp check`
 5. Ensure tests pass: `vp test`
 6. Submit a pull request
-
-## 🙏 Acknowledgments
-
-This implementation follows the distributed ID generation pattern, designed for high-performance unique ID generation in distributed systems.

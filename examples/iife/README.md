@@ -1,6 +1,6 @@
 # Snowflake IIFE Example
 
-This example demonstrates how to use the Snowflake ID generator library in a browser environment using the IIFE (Immediately Invoked Function Expression) build.
+Browser example for `@tknf/snowflake` using the IIFE (Immediately Invoked Function Expression) build.
 
 ## Setup
 
@@ -23,52 +23,42 @@ This example demonstrates how to use the Snowflake ID generator library in a bro
 ## Features Demonstrated
 
 ### Basic ID Generation
-- Generate single Snowflake IDs
-- Generate multiple IDs at once
-- Real-time ID generation
+- Single and batch Snowflake ID generation
 
 ### Browser Configuration
-- Display browser fingerprint information
-- Generate IDs using browser-specific configuration
-- Automatic datacenter/worker ID assignment based on browser characteristics
+- Browser fingerprint display
+- Automatic datacenter and worker ID assignment from browser characteristics
+- ID generation using browser-specific configuration
 
 ### LocalStorage Integration
-- Save configuration to localStorage
-- Load configuration from localStorage
-- Clear stored configuration
-- Generate IDs using stored configuration
+- Saving, loading, and clearing configuration in `localStorage`
+- ID generation using stored configuration
 
 ### Custom Configuration
-- Set custom epoch, datacenter ID, and worker ID
-- Generate IDs with custom parameters
-- Configuration validation
+- Custom epoch, datacenter ID, and worker ID configuration with validation
+- ID generation with custom parameters
 
 ### ID Analysis
-- Parse Snowflake IDs into components
-- Extract timestamps from IDs
-- Convert IDs to dates
-- Support for custom epochs
+- Parsing Snowflake IDs into components (including custom epochs)
+- Extracting timestamps and converting IDs to dates
 
 ### Performance Testing
-- Generate large numbers of IDs
-- Measure generation performance
-- Verify ID uniqueness
-- Performance metrics display
+- Batch ID generation and throughput measurement
+- Uniqueness verification
 
 ## Browser Compatibility
 
-The IIFE build works in all modern browsers that support:
+The IIFE build works in browsers that support:
 - ES2020 features
 - BigInt
-- localStorage (optional)
+- `localStorage` (optional)
 - Performance API (for timing)
 
 ## Usage Notes
 
-- The library automatically detects browser capabilities
-- Falls back gracefully when localStorage is unavailable
-- Uses browser fingerprinting for automatic worker/datacenter ID assignment
-- All browser-specific utilities are included in the IIFE build
+- The library detects browser capabilities and falls back when `localStorage` is unavailable.
+- Browser fingerprinting assigns worker and datacenter IDs automatically.
+- All browser-specific utilities are included in the IIFE build.
 
 ## Keyboard Shortcuts
 
