@@ -19,6 +19,7 @@
 
 - **Multi-platform Support**: Works in browsers, Node.js, Service Workers, and Edge Workers (Cloudflare Workers, etc.)
 - **Edge Mode (Entropy)**: Optional `mode: 'edge'` generates IDs with cryptographic randomness — no worker-id assignment needed for serverless/edge runtimes
+- **Output Encodings**: Decimal string (default), native `bigint`, or short URL-safe `base62`
 - **Zero Dependencies**: Lightweight with no external dependencies
 - **Functional Style**: Pure functions without classes
 - **Time-sortable**: IDs are chronologically sortable
@@ -139,6 +140,30 @@ const id2 = generateId();
   generators (e.g. multiple edge isolates), uniqueness remains probabilistic, the same as
   regular edge mode.
 
+### Output Encoding
+
+IDs are decimal strings by default. Pass `encoding` to change the representation; the
+underlying 63-bit value stays the same:
+
+```typescript
+import { createSnowflake, parseSnowflakeId } from '@tknf/snowflake';
+
+createSnowflake()();                       // "926321432391057408" (string)
+createSnowflake({ encoding: 'bigint' })(); // 926321432391057408n (bigint)
+createSnowflake({ encoding: 'base62' })(); // "16QYqHSCt3g" (string)
+
+// Pass the same encoding when parsing base62 IDs
+parseSnowflakeId('16QYqHSCt3g', { encoding: 'base62' });
+```
+
+- `'bigint'` can be written to a `BIGINT` column without converting from a string. Note that
+  `JSON.stringify` cannot serialize `bigint` values.
+- `'base62'` uses `0-9A-Za-z` and is always 11 characters (zero-padded), so sorting by code
+  point matches the numeric order.
+
+> base62 IDs are **case-sensitive**. Store them in a column with a case-sensitive (binary)
+> collation; a case-insensitive one treats distinct IDs as equal and breaks the sort order.
+
 ### Node.js Environment Variables
 
 ```typescript
@@ -205,8 +230,9 @@ Creates a Snowflake ID generator function.
   - `workerId` (number): Worker ID (0-31, default: 0). Ignored when `mode` is `'edge'`.
   - `mode` (`'default' | 'edge'`): Generation mode (default: `'default'`). See [Edge Mode (Entropy)](#edge-mode-entropy).
   - `monotonic` (boolean): Enable monotonic entropy in `'edge'` mode (default: `false`). Ignored in `'default'` mode. See [Monotonic edge mode](#monotonic-edge-mode).
+  - `encoding` (`'decimal' | 'bigint' | 'base62'`): Output encoding (default: `'decimal'`). See [Output Encoding](#output-encoding).
 
-**Returns:** Function that generates Snowflake IDs as strings
+**Returns:** Function that generates Snowflake IDs as strings (or `bigint` when `encoding` is `'bigint'`)
 
 ```typescript
 const generator = createSnowflake({
@@ -225,7 +251,7 @@ Generates a single Snowflake ID.
 **Parameters:**
 - `config` (optional): Same as `createSnowflake`
 
-**Returns:** Snowflake ID as string
+**Returns:** Snowflake ID as string (or `bigint` when `encoding` is `'bigint'`)
 
 ```typescript
 const id = generateSnowflakeId({
@@ -234,12 +260,13 @@ const id = generateSnowflakeId({
 });
 ```
 
-#### `parseSnowflakeId(id, epoch?, mode?)`
+#### `parseSnowflakeId(id, epoch?, mode?)` / `parseSnowflakeId(id, options?)`
 
 Parses a Snowflake ID into its components.
 
 **Parameters:**
-- `id` (string): Snowflake ID to parse
+- `id` (string | bigint): Snowflake ID to parse
+- `options` (optional): `{ epoch, mode, encoding }`. The config used for generation can be passed as is. `encoding` is required for base62 IDs, because they cannot be told apart from decimal IDs; `bigint` IDs are always accepted.
 - `epoch` (number, optional): Epoch used for generation (default: 2020-01-01)
 - `mode` (`'default' | 'edge'`, optional): Mode the ID was generated with (default: `'default'`). Edge IDs are bit-indistinguishable from default IDs, so you must pass the mode you generated with.
 
@@ -263,6 +290,9 @@ Parses a Snowflake ID into its components.
 const parsed = parseSnowflakeId("1234567890123456789");
 // { timestamp: 1640995200123, datacenterId: 1, workerId: 2, sequence: 0, entropy: null, date: ... }
 
+// base62
+const base62Parsed = parseSnowflakeId("16QYqHSCt3g", { encoding: "base62" });
+
 // edge mode
 const edgeParsed = parseSnowflakeId("1843927461029384756", 1640995200000, "edge");
 // { timestamp: ..., datacenterId: null, workerId: null, sequence: null, entropy: 4194301, date: ... }
@@ -271,13 +301,13 @@ const edgeParsed = parseSnowflakeId("1843927461029384756", 1640995200000, "edge"
 > `getSnowflakeTimestamp` and `snowflakeToDate` read only the timestamp bits, so they work
 > identically for both default and edge IDs (no `mode` argument needed).
 
-#### `getSnowflakeTimestamp(id, epoch?)`
+#### `getSnowflakeTimestamp(id, epochOrOptions?)`
 
 Extracts timestamp from a Snowflake ID.
 
 **Parameters:**
-- `id` (string): Snowflake ID
-- `epoch` (number, optional): Epoch used for generation
+- `id` (string | bigint): Snowflake ID
+- `epochOrOptions` (number | object, optional): Epoch used for generation, or the same options as `parseSnowflakeId`
 
 **Returns:** Timestamp in milliseconds
 
@@ -286,13 +316,13 @@ const timestamp = getSnowflakeTimestamp("1234567890123456789");
 console.log(timestamp); // 1640995200123
 ```
 
-#### `snowflakeToDate(id, epoch?)`
+#### `snowflakeToDate(id, epochOrOptions?)`
 
 Converts a Snowflake ID to a Date object.
 
 **Parameters:**
-- `id` (string): Snowflake ID
-- `epoch` (number, optional): Epoch used for generation
+- `id` (string | bigint): Snowflake ID
+- `epochOrOptions` (number | object, optional): Epoch used for generation, or the same options as `parseSnowflakeId`
 
 **Returns:** Date object
 

@@ -1,4 +1,9 @@
-import type { SnowflakeConfig } from "./index.js";
+import type {
+	SnowflakeConfig,
+	SnowflakeEncoding,
+	SnowflakeGeneratorFactory,
+	SnowflakeIdFactory,
+} from "./index.js";
 import { createSnowflake, generateSnowflakeId } from "./index.js";
 
 /**
@@ -70,9 +75,13 @@ export const loadConfigFromEnv = (): SnowflakeConfig => {
 /**
  * Create a Snowflake ID generator with configuration loaded from environment variables
  */
-export const createSnowflakeFromEnv = (overrides: SnowflakeConfig = {}) => {
+export const createSnowflakeFromEnv: SnowflakeGeneratorFactory = <
+	E extends SnowflakeEncoding = "decimal",
+>(
+	overrides: SnowflakeConfig<E> = {}
+) => {
 	const envConfig = loadConfigFromEnv();
-	const finalConfig = { ...envConfig, ...overrides };
+	const finalConfig = { ...envConfig, ...overrides, encoding: overrides.encoding };
 	return createSnowflake(finalConfig);
 };
 
@@ -82,8 +91,10 @@ export const createSnowflakeFromEnv = (overrides: SnowflakeConfig = {}) => {
  * Delegates to `generateSnowflakeId`, which shares a cached generator per
  * resolved config, so consecutive calls remain unique within the same millisecond.
  */
-export const generateFromEnv = (overrides: SnowflakeConfig = {}): string => {
+export const generateFromEnv: SnowflakeIdFactory = <E extends SnowflakeEncoding = "decimal">(
+	overrides: SnowflakeConfig<E> = {}
+) => {
 	const envConfig = loadConfigFromEnv();
-	const finalConfig = { ...envConfig, ...overrides };
+	const finalConfig = { ...envConfig, ...overrides, encoding: overrides.encoding };
 	return generateSnowflakeId(finalConfig);
 };

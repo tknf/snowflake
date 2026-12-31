@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, expectTypeOf, it, test, vi } from "vite-plus/test";
 import {
 	createSnowflake,
 	generateSnowflakeId,
@@ -663,6 +663,102 @@ describe("Snowflake ID Generator", () => {
 			expect(() => id2).not.toThrow();
 			expect(BigInt(id2)).toBeGreaterThan(BigInt(id1));
 			expect(BigInt(id3)).toBeGreaterThan(BigInt(id2));
+		});
+	});
+
+	describe("encoding", () => {
+		const epoch = 1577836800000;
+		const MAX_ID = 2n ** 63n - 1n;
+
+		test("encoding ごとに同じ値を異なる形式で返す", () => {
+			const dateSpy = vi.spyOn(Date, "now").mockReturnValue(1767225600000);
+			const config = { epoch, datacenterId: 3, workerId: 7 };
+			const decimal = createSnowflake(config)();
+			const bigint = createSnowflake({ ...config, encoding: "bigint" })();
+			const base62 = createSnowflake({ ...config, encoding: "base62" })();
+			dateSpy.mockRestore();
+
+			expect(createSnowflake({ ...config, encoding: "decimal" })()).toMatch(/^\d+$/);
+			expect(bigint).toBe(BigInt(decimal));
+			expect(base62).toMatch(/^[0-9A-Za-z]{11}$/);
+			expect(parseSnowflakeId(base62, { epoch, encoding: "base62" })).toEqual(
+				parseSnowflakeId(decimal, epoch)
+			);
+			expect(parseSnowflakeId(bigint, epoch)).toEqual(parseSnowflakeId(decimal, epoch));
+		});
+
+		test("戻り値の型が encoding に対応し、未指定の場合は string のままになる", () => {
+			const config: SnowflakeConfig = {};
+			expectTypeOf(createSnowflake()).returns.toEqualTypeOf<string>();
+			expectTypeOf(createSnowflake(config)).returns.toEqualTypeOf<string>();
+			expectTypeOf(createSnowflake({ mode: "edge" })).returns.toEqualTypeOf<string>();
+			expectTypeOf(createSnowflake({ encoding: "base62" })).returns.toEqualTypeOf<string>();
+			expectTypeOf(createSnowflake({ encoding: "bigint" })).returns.toEqualTypeOf<bigint>();
+			expectTypeOf(generateSnowflakeId({ encoding: "bigint" })).toEqualTypeOf<bigint>();
+			expectTypeOf<ReturnType<typeof createSnowflake>>().toEqualTypeOf<() => string>();
+			expectTypeOf<ReturnType<typeof generateSnowflakeId>>().toEqualTypeOf<string>();
+		});
+
+		test("base62 の辞書順が生成順と一致する", () => {
+			const generate = createSnowflake({ mode: "edge", monotonic: true, encoding: "base62" });
+			const ids = Array.from({ length: 5000 }, () => generate());
+
+			expect(new Set(ids).size).toBe(ids.length);
+			expect([...ids].sort()).toEqual(ids);
+		});
+
+		test.each([
+			["00000000000", 0n],
+			["0000000000z", 61n],
+			["00000000010", 62n],
+			["AzL8n0Y58m7", MAX_ID],
+		])("base62 の '%s' を %s として解釈する", (id, value) => {
+			expect(parseSnowflakeId(id, { encoding: "base62" })).toEqual(parseSnowflakeId(value));
+		});
+
+		test("時刻が epoch と同じ場合も base62 は 11 文字になる", () => {
+			const dateSpy = vi.spyOn(Date, "now").mockReturnValue(epoch);
+			const id = createSnowflake({ epoch, encoding: "base62" })();
+			dateSpy.mockRestore();
+
+			expect(id).toBe("00000000000");
+		});
+
+		test.each(["", "0", "000000000000", "0000000000-", "AzL8n0Y58m8", "zzzzzzzzzzz"])(
+			"base62 として不正な '%s' を拒否する",
+			(id) => {
+				expect(safeParseSnowflakeId(id, { encoding: "base62" })).toBeNull();
+				expect(() => parseSnowflakeId(id, { encoding: "base62" })).toThrow(/Invalid Snowflake ID/);
+			}
+		);
+
+		test("bigint は 63bit の範囲内だけを有効とする", () => {
+			expect(isValidSnowflakeId(0n)).toBe(true);
+			expect(isValidSnowflakeId(MAX_ID)).toBe(true);
+			expect(isValidSnowflakeId(-1n)).toBe(false);
+			expect(isValidSnowflakeId(MAX_ID + 1n)).toBe(false);
+		});
+
+		test("生成時の config をそのまま解析に渡せる", () => {
+			const config = { epoch: 1640995200000, mode: "edge", encoding: "base62" } as const;
+			const id = generateSnowflakeId(config);
+			const parsed = parseSnowflakeId(id, config);
+
+			expect(parsed.workerId).toBeNull();
+			expect(parsed.entropy).toBeGreaterThanOrEqual(0);
+			expect(getSnowflakeTimestamp(id, config)).toBe(parsed.timestamp);
+			expect(snowflakeToDate(id, config)).toEqual(parsed.date);
+			expect(safeParseSnowflakeId(id, config)).toEqual(parsed);
+		});
+
+		test("generateSnowflakeId は encoding が異なる呼び出しでも同じ ID を発行しない", () => {
+			const dateSpy = vi.spyOn(Date, "now").mockReturnValue(1767225600000);
+			const config = { datacenterId: 9, workerId: 9 };
+			const first = generateSnowflakeId({ ...config, encoding: "bigint" });
+			const second = generateSnowflakeId(config);
+			dateSpy.mockRestore();
+
+			expect(BigInt(second) - first).toBe(1n);
 		});
 	});
 });
